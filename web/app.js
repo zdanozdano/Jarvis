@@ -33,7 +33,7 @@ function plural(n, one, few, many) {
 async function api(path, body) {
   const res = await fetch(path, {
     method: body ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + pw, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: 'Bearer ' + encodeURIComponent(pw), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -272,7 +272,7 @@ function handleErr(e) {
 
 $('loginForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  pw = $('pw').value;
+  pw = $('pw').value.trim();
   JarvisOrb.setState('think');
   try {
     await refresh();

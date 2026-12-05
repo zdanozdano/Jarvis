@@ -11,7 +11,7 @@ import { handle, openTasks, upcoming, expensesView, moneyStats } from './jarvis.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 3000;
-const PASSWORD = process.env.JARVIS_PASSWORD || '';
+const PASSWORD = (process.env.JARVIS_PASSWORD || '').trim(); // trim: spacje przy wklejaniu w Renderze
 const startedAt = Date.now();
 
 const store = Store.fromEnv();
@@ -50,7 +50,9 @@ app.get('/api/health', (_req, res) => {
 const hash = (s) => createHash('sha256').update(s).digest();
 function auth(req, res, next) {
   if (!PASSWORD) return res.status(503).json({ error: 'Ustaw JARVIS_PASSWORD, żeby włączyć panel.' });
-  const given = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  let given = (req.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  // Panel koduje hasło (polskie znaki nie mogą iść w nagłówku wprost)
+  try { given = decodeURIComponent(given); } catch { /* zostaw jak jest */ }
   if (given && timingSafeEqual(hash(given), hash(PASSWORD))) return next();
   res.status(401).json({ error: 'Złe hasło.' });
 }
