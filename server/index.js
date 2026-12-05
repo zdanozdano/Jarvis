@@ -81,9 +81,23 @@ app.use(express.static(join(ROOT, 'web')));
 
 const server = app.listen(PORT, () => console.log(`[http] Jarvis na http://localhost:${PORT}`));
 
+// Samobudzenie: darmowy Render usypia usługę po ~15 min bez ruchu z zewnątrz.
+// Co 10 min pukamy na własny publiczny adres (RENDER_EXTERNAL_URL ustawia Render).
+// Zapasowo budzi też GitHub Actions (.github/workflows/keepalive.yml) i UptimeRobot.
+const selfUrl = process.env.KEEPALIVE_URL || process.env.RENDER_EXTERNAL_URL;
+let keepAlive = null;
+if (selfUrl) {
+  const ping = () =>
+    fetch(`${selfUrl.replace(/\/$/, '')}/api/health`, { signal: AbortSignal.timeout(15000) })
+      .catch((e) => console.warn('[keepalive] brak odpowiedzi:', e.message));
+  keepAlive = setInterval(ping, 10 * 60 * 1000);
+  console.log(`[keepalive] co 10 min: ${selfUrl}/api/health`);
+}
+
 async function shutdown(sig) {
   console.log(`[jarvis] ${sig} – zamykam`);
   stopScheduler();
+  clearInterval(keepAlive);
   server.close();
   await Promise.allSettled([tg?.stop(), store.flush()]);
   process.exit(0);

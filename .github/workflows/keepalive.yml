@@ -1,0 +1,27 @@
+# Budzik dla darmowego Rendera: co 10 minut puka na /api/health.
+# Ustaw adres Jarvisa: GitHub → Settings → Secrets and variables → Actions → Variables
+#   → New repository variable: JARVIS_URL = https://twoj-adres.onrender.com
+# Uwaga: GitHub potrafi opóźniać zadania z harmonogramu, dlatego to tylko zapas
+# (główne budzenie robi sam serwer i UptimeRobot).
+name: keepalive
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    if: ${{ vars.JARVIS_URL != '' }}
+    steps:
+      - name: Obudź Jarvisa
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS --max-time 60 "${{ vars.JARVIS_URL }}/api/health"; then exit 0; fi
+            echo "Próba $i nieudana, czekam…"; sleep 20
+          done
+          exit 1
