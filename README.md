@@ -2,6 +2,8 @@
 
 Osobisty asystent działający 24/7 w chmurze. Rozmawiasz z nim przez **bota na Telegramie** albo **panel WWW**.
 
+![Panel Jarvisa](docs/panel.png)
+
 ## Co jest gotowe (faza 1, 0 zł)
 
 - **Bot Telegram:** zadania, wydatki z automatyczną kategorią, spotkania, przypomnienia i notatki.
@@ -14,7 +16,7 @@ Osobisty asystent działający 24/7 w chmurze. Rozmawiasz z nim przez **bota na 
   - komendy: `/dzis` `/zadania` `/zrobione 2` `/wydatki` `/przypomnienia` `/notatki` `/briefing` `/pomoc`
 - **Harmonogram:** przypomnienia, powiadomienie 15 min przed spotkaniem, poranny briefing (7:30) i wieczorne podsumowanie (21:00).
 - **Dane:** w Upstash Redis na hostingu, lokalnie w pliku `data/state.json`.
-- **Panel WWW:** prosty, chroniony hasłem. Pełny panel na telefon (PWA) przyjdzie w fazie 2.
+- **Panel WWW (PWA):** żywa kula Jarvisa, oś czasu na 7 dni, zadania do odhaczania, wydatki z podziałem na kategorie, notatki i pasek rozmowy. Panel jest chroniony hasłem, a na telefonie dodajesz go do ekranu początkowego jak aplikację.
 
 ## Struktura
 
@@ -26,7 +28,7 @@ Osobisty asystent działający 24/7 w chmurze. Rozmawiasz z nim przez **bota na 
 | `server/scheduler.js` | sprawdzanie co 30 s: przypomnienia, spotkania, briefing |
 | `server/store.js` | dane: Upstash Redis albo plik JSON |
 | `shared/parser.js` | reguły po polsku (działają bez AI) |
-| `web/index.html` | panel WWW |
+| `web/` | panel WWW: `index.html`, `app.css`, `app.js`, `orb.js` (kula), manifest i service worker |
 | `render.yaml` | blueprint Rendera (plan free, Frankfurt) |
 
 ## Uruchomienie lokalne
@@ -52,7 +54,7 @@ npm test
 ## Plan
 
 1. ✅ Serwer, bot, reguły, harmonogram, baza
-2. Panel PWA na telefon (React)
+2. ✅ Panel PWA (wersja 1); dalej: kalendarz, ustawienia, edycja wpisów
 3. Mózg AI (Claude API) i głos (ElevenLabs), notatki głosowe
 4. „Jarvis dzwoni” (web push + rozmowa głosowa), skrót Siri, wspólnik
 5. Raporty z projektów, agenci, zadania w przeglądarce

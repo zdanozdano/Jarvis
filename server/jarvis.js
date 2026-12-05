@@ -54,8 +54,8 @@ export function upcoming(state, now, { days = 0 } = {}) {
   const events = state.events.filter((e) => new Date(e.at) >= new Date(now.getTime() - 60 * 60 * 1000) && new Date(e.at) < end);
   const reminders = state.reminders.filter((r) => !r.sent && new Date(r.at) < end);
   return [
-    ...events.map((e) => ({ at: new Date(e.at), text: `📅 ${e.text}` })),
-    ...reminders.map((r) => ({ at: new Date(r.at), text: `⏰ ${r.text}` })),
+    ...events.map((e) => ({ at: new Date(e.at), kind: 'event', label: e.text, text: `📅 ${e.text}` })),
+    ...reminders.map((r) => ({ at: new Date(r.at), kind: 'reminder', label: r.text, text: `⏰ ${r.text}` })),
   ].sort((a, b) => a.at - b.at);
 }
 
@@ -84,6 +84,20 @@ export function expensesView(state, now = new Date()) {
     ...(cats.length ? ['', 'Kategorie (miesiąc):', ...cats.map(([c, v]) => `• ${c}: ${money(v)}`)] : []),
     ...(week.length ? ['', 'Ostatnie:', ...week.slice(-5).reverse().map((e) => `• ${money(e.amount)} – ${e.desc} (${e.category})`)] : []),
   ].join('\n');
+}
+
+/** Liczby do panelu: suma tygodnia, miesiąca i kategorie miesiąca. */
+export function moneyStats(state, now = new Date()) {
+  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const month = state.expenses.filter((e) => new Date(e.at) >= monthStart);
+  const byCategory = {};
+  for (const e of month) byCategory[e.category] = (byCategory[e.category] || 0) + e.amount;
+  return {
+    week: state.expenses.filter((e) => new Date(e.at) >= weekStart).reduce((a, e) => a + e.amount, 0),
+    month: month.reduce((a, e) => a + e.amount, 0),
+    byCategory: Object.entries(byCategory).sort((a, b) => b[1] - a[1]).map(([category, amount]) => ({ category, amount })),
+  };
 }
 
 export function briefing(state, now = new Date()) {

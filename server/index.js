@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
 import { createBot } from './bot.js';
 import { startScheduler } from './scheduler.js';
-import { handle, openTasks, upcoming, expensesView } from './jarvis.js';
+import { handle, openTasks, upcoming, expensesView, moneyStats } from './jarvis.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 3000;
@@ -61,9 +61,11 @@ app.get('/api/state', auth, (_req, res) => {
   res.json({
     owner: s.owner ? { name: s.owner.name } : null,
     tasks: openTasks(s),
-    upcoming: upcoming(s, now, { days: 7 }).map((i) => ({ at: i.at.toISOString(), text: i.text })),
+    upcoming: upcoming(s, now, { days: 7 }).map((i) => ({ at: i.at.toISOString(), kind: i.kind, text: i.label })),
     expenses: s.expenses.slice(-20).reverse(),
     expensesSummary: expensesView(s, now),
+    money: moneyStats(s, now),
+    doneToday: s.tasks.filter((t) => t.doneAt && new Date(t.doneAt).toDateString() === now.toDateString()).length,
     notes: s.notes.slice(-20).reverse(),
     settings: s.settings,
   });
