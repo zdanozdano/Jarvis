@@ -1,0 +1,200 @@
+// Logika Jarvisa wspólna dla bota Telegram i panelu WWW.
+// Wejście: tekst od szefa. Wyjście: odpowiedź tekstowa (zwykły tekst, bez Markdown).
+
+import { parse } from '../shared/parser.js';
+
+const pad = (n) => String(n).padStart(2, '0');
+export const fmtTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const DAYS = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
+const MONTHS = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia'];
+
+export function fmtWhen(d, now = new Date()) {
+  const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+  const day = diff === 0 ? 'dziś' : diff === 1 ? 'jutro' : diff === 2 ? 'pojutrze' : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return `${day} ${fmtTime(d)}`;
+}
+
+export const money = (n) => `${n.toFixed(2).replace('.', ',')} zł`;
+
+const sameDay = (a, b) => dayKey(a) === dayKey(b);
+
+export function openTasks(state) {
+  return state.tasks.filter((t) => t.status !== 'done');
+}
+
+export const HELP = [
+  'Co umiem (bez AI, z reguł):',
+  '• zadanie: kupić domenę',
+  '• wydatek 45 zł obiad  (dopisz „biznes”, jeśli firmowy)',
+  '• spotkanie jutro 14:30 call z dostawcą',
+  '• przypomnij za 20 min zadzwoń do mamy',
+  '• przypomnij w piątek o 9 faktura',
+  '• notatka: pomysł na nazwę firmy',
+  '',
+  'Komendy:',
+  '/dzis – plan na dziś',
+  '/zadania – lista zadań',
+  '/zrobione 2 – oznacz zadanie nr 2 jako zrobione',
+  '/wydatki – wydatki z tygodnia i miesiąca',
+  '/przypomnienia – zaplanowane przypomnienia',
+  '/notatki – ostatnie notatki',
+  '/briefing – poranny briefing teraz',
+  '/pomoc – ta lista',
+].join('\n');
+
+export function tasksView(state) {
+  const open = openTasks(state);
+  if (!open.length) return 'Brak otwartych zadań. 🎉';
+  return ['📋 Zadania:', ...open.map((t, i) => `${i + 1}. ${t.text}`)].join('\n');
+}
+
+export function upcoming(state, now, { days = 0 } = {}) {
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + days + 1);
+  const events = state.events.filter((e) => new Date(e.at) >= new Date(now.getTime() - 60 * 60 * 1000) && new Date(e.at) < end);
+  const reminders = state.reminders.filter((r) => !r.sent && new Date(r.at) < end);
+  return [
+    ...events.map((e) => ({ at: new Date(e.at), text: `📅 ${e.text}` })),
+    ...reminders.map((r) => ({ at: new Date(r.at), text: `⏰ ${r.text}` })),
+  ].sort((a, b) => a.at - b.at);
+}
+
+export function todayView(state, now = new Date()) {
+  const items = upcoming(state, now).filter((i) => sameDay(i.at, now));
+  const lines = [`🗓 Dziś, ${DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]}`];
+  lines.push(items.length ? items.map((i) => `${fmtTime(i.at)}  ${i.text}`).join('\n') : 'Nic zaplanowanego w kalendarzu.');
+  const open = openTasks(state);
+  if (open.length) lines.push('', `📋 Otwarte zadania: ${open.length}`, ...open.slice(0, 5).map((t, i) => `${i + 1}. ${t.text}`));
+  return lines.join('\n');
+}
+
+export function expensesView(state, now = new Date()) {
+  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const week = state.expenses.filter((e) => new Date(e.at) >= weekStart);
+  const month = state.expenses.filter((e) => new Date(e.at) >= monthStart);
+  const sum = (arr) => arr.reduce((s, e) => s + e.amount, 0);
+  const byCat = {};
+  for (const e of month) byCat[e.category] = (byCat[e.category] || 0) + e.amount;
+  const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  const business = sum(month.filter((e) => e.business));
+  return [
+    `💸 Ten tydzień: ${money(sum(week))}`,
+    `💸 Ten miesiąc: ${money(sum(month))}${business ? ` (w tym firmowe: ${money(business)})` : ''}`,
+    ...(cats.length ? ['', 'Kategorie (miesiąc):', ...cats.map(([c, v]) => `• ${c}: ${money(v)}`)] : []),
+    ...(week.length ? ['', 'Ostatnie:', ...week.slice(-5).reverse().map((e) => `• ${money(e.amount)} – ${e.desc} (${e.category})`)] : []),
+  ].join('\n');
+}
+
+export function briefing(state, now = new Date()) {
+  const greeting = now.getHours() < 12 ? 'Dzień dobry, szefie! ☀️' : 'Cześć, szefie!';
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const tomorrowItems = upcoming(state, tomorrow).filter((i) => sameDay(i.at, tomorrow));
+  return [
+    greeting,
+    '',
+    todayView(state, now),
+    ...(tomorrowItems.length ? ['', `Jutro: ${tomorrowItems.length} ${tomorrowItems.length === 1 ? 'pozycja' : 'pozycje'} w kalendarzu.`] : []),
+  ].join('\n');
+}
+
+export function eveningSummary(state, now = new Date()) {
+  const done = state.tasks.filter((t) => t.doneAt && sameDay(new Date(t.doneAt), now));
+  const spent = state.expenses.filter((e) => sameDay(new Date(e.at), now)).reduce((s, e) => s + e.amount, 0);
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const items = upcoming(state, tomorrow).filter((i) => sameDay(i.at, tomorrow));
+  return [
+    '🌙 Podsumowanie dnia',
+    `✅ Zrobione dziś: ${done.length}${done.length ? ' – ' + done.map((t) => t.text).join(', ') : ''}`,
+    `📋 Zostało otwartych: ${openTasks(state).length}`,
+    `💸 Wydane dziś: ${money(spent)}`,
+    '',
+    items.length ? `Jutro:\n${items.map((i) => `${fmtTime(i.at)}  ${i.text}`).join('\n')}` : 'Jutro kalendarz jest pusty.',
+  ].join('\n');
+}
+
+/**
+ * Obsługuje jedną wiadomość. Zwraca { reply, changed }.
+ * Komendę /start obsługuje bot (potrzebuje danych z Telegrama).
+ */
+export function handle(text, store, now = new Date()) {
+  const s = store.state;
+  const cmd = parse(text, now);
+
+  if (cmd.error) return { reply: cmd.error };
+
+  switch (cmd.type) {
+    case 'task': {
+      s.tasks.push({ id: store.newId(), text: cmd.text, status: 'todo', createdAt: now.toISOString(), doneAt: null });
+      store.save();
+      return { reply: `✅ Dodałem zadanie: ${cmd.text} (nr ${openTasks(s).length})`, changed: true };
+    }
+    case 'note': {
+      s.notes.push({ id: store.newId(), text: cmd.text, at: now.toISOString() });
+      store.save();
+      return { reply: '📝 Zapisane w notatkach.', changed: true };
+    }
+    case 'expense': {
+      s.expenses.push({ id: store.newId(), amount: cmd.amount, desc: cmd.desc, category: cmd.category, business: cmd.business, at: now.toISOString() });
+      store.save();
+      return { reply: `💸 Wydatek ${money(cmd.amount)} – ${cmd.desc} (${cmd.category}${cmd.business ? ', firmowy' : ''})`, changed: true };
+    }
+    case 'reminder': {
+      s.reminders.push({ id: store.newId(), text: cmd.text, at: cmd.at.toISOString(), sent: false });
+      store.save();
+      return { reply: `⏰ Przypomnę ${fmtWhen(cmd.at, now)}: ${cmd.text}`, changed: true };
+    }
+    case 'meeting': {
+      s.events.push({ id: store.newId(), text: cmd.text, at: cmd.at.toISOString(), notified: false });
+      store.save();
+      return { reply: `📅 W kalendarzu: ${fmtWhen(cmd.at, now)} – ${cmd.text}. Dam znać 15 min wcześniej.`, changed: true };
+    }
+    case 'command':
+      return runCommand(cmd, store, now);
+    default:
+      return {
+        reply: 'Na razie rozumiem tylko polecenia z listy (mózg AI dojdzie w fazie 3). Wpisz /pomoc.',
+      };
+  }
+}
+
+function runCommand({ name, args }, store, now) {
+  const s = store.state;
+  switch (name) {
+    case 'pomoc':
+    case 'help':
+      return { reply: HELP };
+    case 'dzis':
+    case 'today':
+      return { reply: todayView(s, now) };
+    case 'zadania':
+      return { reply: tasksView(s) };
+    case 'zrobione':
+    case 'done': {
+      const n = Number(args[0]);
+      const open = openTasks(s);
+      if (!n || n < 1 || n > open.length) return { reply: `Podaj numer zadania z listy, np. /zrobione 1.\n\n${tasksView(s)}` };
+      const t = open[n - 1];
+      t.status = 'done';
+      t.doneAt = now.toISOString();
+      store.save();
+      return { reply: `✔️ Zrobione: ${t.text}`, changed: true };
+    }
+    case 'wydatki':
+      return { reply: expensesView(s, now) };
+    case 'przypomnienia': {
+      const list = s.reminders.filter((r) => !r.sent).sort((a, b) => new Date(a.at) - new Date(b.at));
+      return { reply: list.length ? ['⏰ Przypomnienia:', ...list.map((r) => `• ${fmtWhen(new Date(r.at), now)} – ${r.text}`)].join('\n') : 'Brak zaplanowanych przypomnień.' };
+    }
+    case 'notatki': {
+      const list = s.notes.slice(-10).reverse();
+      return { reply: list.length ? ['📝 Ostatnie notatki:', ...list.map((n) => `• ${n.text}`)].join('\n') : 'Brak notatek.' };
+    }
+    case 'briefing':
+      return { reply: briefing(s, now) };
+    case 'podsumowanie':
+      return { reply: eveningSummary(s, now) };
+    default:
+      return { reply: `Nie znam komendy /${name}. Wpisz /pomoc.` };
+  }
+}
