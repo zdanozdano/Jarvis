@@ -9,6 +9,7 @@ import * as KB from './knowledge.js';
 import { parseExpenseFile, importExpenses } from './importer.js';
 import { deleteItem, addNote, forget, completeTask } from './actions.js';
 import { brainEnabled } from './brain.js';
+import { seedKnowledge } from './seed.js';
 import { startGithubSync, syncGithub, syncSummary, githubStatus } from './github.js';
 import { createBot } from './bot.js';
 import { startScheduler } from './scheduler.js';
@@ -22,6 +23,13 @@ const startedAt = Date.now();
 const store = Store.fromEnv();
 await store.load();
 console.log(`[store] dane: ${store.backendName}`);
+try {
+  const seeded = await seedKnowledge(store);
+  const n = seeded.added.length + seeded.updated.length + seeded.removed.length;
+  if (n) console.log(`[wiedza] wbudowana: nowe ${seeded.added.length}, zaktualizowane ${seeded.updated.length}, usunięte ${seeded.removed.length}`);
+} catch (e) {
+  console.error('[wiedza] nie udało się wczytać plików z knowledge/:', e.message);
+}
 if (store.backendName === 'file' && process.env.RENDER) {
   console.warn('[store] UWAGA: brak zmiennych Upstash – dane znikną przy restarcie!');
 }
