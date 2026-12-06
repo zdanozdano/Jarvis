@@ -5,6 +5,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import * as A from './actions.js';
 import { openTasks, upcoming, moneyStats, fmtWhen, money } from './jarvis.js';
+import { addDoc, getDoc, searchDocs, kbOverview, KB_TYPES } from './knowledge.js';
 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
 const EFFORT = process.env.ANTHROPIC_EFFORT || 'low';
@@ -32,6 +33,7 @@ Działanie:
 - Gdy brakuje kluczowej informacji (np. godziny spotkania), dopytaj jednym krótkim pytaniem.
 - Pamięć: kiedy szef zdradzi coś trwałego o sobie, swoich ludziach, firmach, projektach, celach albo preferencjach – zapisz to narzędziem remember (jedno zwięzłe zdanie na fakt). Nie zapisuj rzeczy jednorazowych (to są zadania/przypomnienia). Gdy fakt się zmieni, usuń stary (forget) i zapisz nowy.
 - Korzystaj z sekcji „Pamięć”, żeby odpowiadać jak ktoś, kto zna szefa od dawna.
+- Baza wiedzy (sekcja „Baza wiedzy”) to prompty, skille, opisy aplikacji i dokumenty szefa. Gdy pytanie może ich dotyczyć, znajdź je (search_knowledge) i przeczytaj (read_knowledge), zanim odpowiesz. Gdy szef prosi o swój prompt – podaj jego treść dosłownie. Gdy przyśle dłuższy materiał do zapamiętania (prompt, instrukcję, opis), zapisz go narzędziem save_knowledge.
 - Płatności, wysyłanie wiadomości do innych ludzi i inne nieodwracalne działania: nie masz do nich narzędzi – powiedz, co trzeba zrobić.
 - Nie zmyślaj danych, których nie masz; sprawdź je narzędziem.`;
 
@@ -78,6 +80,21 @@ export const TOOLS = [
   { name: 'delete_item', description: 'Usuwa zadanie, spotkanie, przypomnienie, notatkę lub wydatek po id.', input_schema: obj({ id: int('id pozycji') }) },
   { name: 'remember', description: 'Zapisuje trwały fakt o szefie w pamięci długotrwałej.', input_schema: obj({ fact: str('Jedno zwięzłe zdanie') }) },
   { name: 'forget', description: 'Usuwa nieaktualny fakt z pamięci.', input_schema: obj({ memory_id: int('id faktu z sekcji Pamięć') }) },
+  { name: 'search_knowledge', description: 'Szuka w bazie wiedzy szefa (prompty, skille, aplikacje, dokumenty). Zwraca id, tytuły i fragmenty.', input_schema: obj({ query: str('Słowa kluczowe') }) },
+  { name: 'read_knowledge', description: 'Czyta pełną treść dokumentu z bazy wiedzy.', input_schema: obj({ id: int('id dokumentu') }) },
+  {
+    name: 'save_knowledge',
+    description: 'Zapisuje nowy dokument w bazie wiedzy (prompt, skill, opis aplikacji, dokument).',
+    input_schema: obj(
+      {
+        title: str('Tytuł'),
+        type: { type: 'string', enum: Object.keys(KB_TYPES) },
+        content: str('Pełna treść'),
+        tags: { type: 'array', items: { type: 'string' } },
+      },
+      ['title', 'type', 'content'],
+    ),
+  },
   {
     name: 'update_settings',
     description: 'Zmienia ustawienia: godziny porannego briefingu i wieczornego podsumowania, włączenie/wyłączenie.',
@@ -101,7 +118,7 @@ function parseLocal(datetime) {
 }
 
 /** Wykonuje narzędzie. Zwraca tekst wyniku (dla modelu). Błędy rzuca jako Error z czytelnym opisem. */
-export function runTool(name, input, store, now = new Date()) {
+export async function runTool(name, input, store, now = new Date()) {
   const s = store.state;
   switch (name) {
     case 'add_task': {
@@ -162,6 +179,22 @@ export function runTool(name, input, store, now = new Date()) {
       if (!m) throw new Error(`Nie ma faktu o id=${input.memory_id}.`);
       return `Zapomniane: ${m.text}`;
     }
+    case 'search_knowledge': {
+      const hits = await searchDocs(store, input.query || '');
+      return hits.length
+        ? hits.map((h) => `id=${h.entry.id} [${h.entry.type}] ${h.entry.title}: …${h.snippet}…`).join('\n')
+        : 'Nic nie znaleziono w bazie wiedzy.';
+    }
+    case 'read_knowledge': {
+      const doc = await getDoc(store, input.id);
+      if (!doc) throw new Error(`Nie ma dokumentu id=${input.id}.`);
+      const body = doc.content.length > 30000 ? `${doc.content.slice(0, 30000)}\n…(ucięte, dokument ma ${doc.content.length} znaków)` : doc.content;
+      return `# ${doc.title} [${doc.type}]\n${body}`;
+    }
+    case 'save_knowledge': {
+      const d = await addDoc(store, input, now);
+      return `Zapisano w bazie wiedzy id=${d.id}.`;
+    }
     case 'update_settings': {
       const time = /^([01]\d|2[0-3]):[0-5]\d$/;
       for (const k of ['briefingTime', 'summaryTime']) {
@@ -190,6 +223,7 @@ function contextBlock(state, now) {
     `# Teraz\n${today} (Europa/Warszawa)`,
     `# Szef\n${state.owner?.name ? `Imię z Telegrama: ${state.owner.name}` : 'Imię nieznane.'}`,
     `# Pamięć\n${memory}`,
+    `# Baza wiedzy\n${kbOverview(state)}`,
     `# Skrót stanu\nOtwarte zadania: ${openTasks(state).length}. Dziś/jutro w kalendarzu: ${items.length ? items.map((i) => `${fmtWhen(i.at, now)} ${i.label}`).join('; ') : 'nic'}.`,
   ].join('\n\n');
 }
@@ -243,15 +277,16 @@ export async function think(store, now = new Date()) {
     }
 
     messages.push({ role: 'assistant', content: response.content });
-    const results = calls.map((call) => {
+    const results = [];
+    for (const call of calls) {
       try {
-        const out = runTool(call.name, call.input || {}, store, now);
-        if (!/^(list_|search_|expenses_summary)/.test(call.name)) changed = true;
-        return { type: 'tool_result', tool_use_id: call.id, content: out };
+        const out = await runTool(call.name, call.input || {}, store, now);
+        if (!/^(list_|search_|read_|expenses_summary)/.test(call.name)) changed = true;
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: out });
       } catch (e) {
-        return { type: 'tool_result', tool_use_id: call.id, content: e.message, is_error: true };
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: e.message, is_error: true });
       }
-    });
+    }
     messages.push({ role: 'user', content: results });
   }
   return { reply: 'Zrobiłem, co mogłem – sprawdź /dzis.', changed };

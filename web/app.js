@@ -30,9 +30,9 @@ function plural(n, one, few, many) {
   return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
 }
 
-async function api(path, body) {
+async function api(path, body, method) {
   const res = await fetch(path, {
-    method: body ? 'POST' : 'GET',
+    method: method || (body ? 'POST' : 'GET'),
     headers: { Authorization: 'Bearer ' + encodeURIComponent(pw), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -219,10 +219,30 @@ async function send(text) {
     typeOut(r.reply);
     JarvisOrb.setState('pulse');
     await refresh();
+    if (route.page !== 'centrum') showRoute();
   } finally {
     setThinking(false);
   }
 }
+
+/* ---------- Podstrony (#/wydatki, #/wiedza/12 …) ---------- */
+const route = { page: 'centrum', arg: null };
+function showRoute() {
+  const [page = '', arg = null] = location.hash.replace(/^#\/?/, '').split('/');
+  route.page = window.JarvisPages?.[page] ? page : 'centrum';
+  route.arg = arg;
+  document.querySelectorAll('[data-page]').forEach((el) => (el.hidden = el.dataset.page !== route.page));
+  document.querySelectorAll('[data-nav]').forEach((a) => a.dataset.nav === route.page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const nav = document.querySelector(`[data-nav="${route.page}"]`);
+  nav?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  if (route.page === 'centrum') return;
+  const el = document.querySelector(`[data-page="${route.page}"]`);
+  el.classList.remove('sub--in');
+  JarvisPages[route.page](el, arg)
+    .then(() => requestAnimationFrame(() => el.classList.add('sub--in')))
+    .catch(handleErr);
+}
+window.addEventListener('hashchange', () => { showRoute(); window.scrollTo({ top: 0 }); });
 
 /* ---------- Start ---------- */
 function rotatePlaceholder() {
@@ -251,6 +271,7 @@ function showApp() {
   setInterval(renderClock, 1000);
   setInterval(() => refresh().catch(() => {}), 30000);
   rotatePlaceholder();
+  showRoute();
 }
 
 function showLogin(msg = '') {
@@ -320,7 +341,7 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') hideRepl
 
 // „/” skupia pasek rozmowy
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === '/' && document.activeElement.tagName !== 'INPUT' && !$('dock').hidden) {
+  if (ev.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !$('dock').hidden) {
     ev.preventDefault();
     $('text').focus();
   }

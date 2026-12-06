@@ -5,6 +5,9 @@ import { timingSafeEqual, createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
+import * as KB from './knowledge.js';
+import { parseExpenseFile, importExpenses } from './importer.js';
+import { deleteItem, addNote, forget, completeTask } from './actions.js';
 import { brainEnabled } from './brain.js';
 import { createBot } from './bot.js';
 import { startScheduler } from './scheduler.js';
@@ -35,7 +38,7 @@ const stopScheduler = startScheduler(store, notify);
 
 // Panel / API
 const app = express();
-app.use(express.json({ limit: '100kb' }));
+app.use(express.json({ limit: '8mb' })); // duże pliki do bazy wiedzy i importu
 
 app.get('/api/health', (_req, res) => {
   res.json({
@@ -66,6 +69,7 @@ app.get('/api/state', auth, (_req, res) => {
     owner: s.owner ? { name: s.owner.name } : null,
     brain: brainEnabled(),
     memoryCount: (s.memory || []).length,
+    kbCount: (s.kb || []).length,
     tasks: openTasks(s),
     upcoming: upcoming(s, now, { days: 7 }).map((i) => ({ at: i.at.toISOString(), kind: i.kind, text: i.label })),
     expenses: s.expenses.slice(-20).reverse(),
@@ -81,6 +85,93 @@ app.post('/api/command', auth, async (req, res) => {
   const text = String(req.body?.text || '').slice(0, 2000);
   if (!text.trim()) return res.status(400).json({ error: 'Pusty tekst.' });
   res.json(await handle(text, store));
+});
+
+// ---------- Podstrony panelu ----------
+
+app.get('/api/expenses', auth, (req, res) => {
+  const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : null;
+  const list = store.state.expenses
+    .filter((e) => {
+      if (!month) return true;
+      const d = new Date(e.at);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === month;
+    })
+    .slice()
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const months = [...new Set(store.state.expenses.map((e) => {
+    const d = new Date(e.at);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }))].sort().reverse();
+  res.json({ expenses: list, months });
+});
+
+app.post('/api/import/expenses', auth, (req, res) => {
+  try {
+    const { expenses, skipped } = parseExpenseFile(String(req.body?.text || ''));
+    const r = importExpenses(store, expenses);
+    res.json({ ...r, skipped, found: expenses.length });
+  } catch (e) {
+    res.status(400).json({ error: `Nie udało się odczytać pliku: ${e.message}` });
+  }
+});
+
+app.get('/api/tasks', auth, (_req, res) => {
+  const t = store.state.tasks;
+  res.json({
+    open: t.filter((x) => x.status !== 'done'),
+    done: t.filter((x) => x.status === 'done').sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '')).slice(0, 100),
+  });
+});
+
+app.post('/api/tasks/:id/done', auth, (req, res) => {
+  const t = completeTask(store, req.params.id);
+  t ? res.json(t) : res.status(404).json({ error: 'Nie ma takiego otwartego zadania.' });
+});
+
+app.get('/api/notes', auth, (_req, res) => res.json({ notes: store.state.notes.slice().reverse() }));
+app.post('/api/notes', auth, (req, res) => {
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Pusta notatka.' });
+  res.json(addNote(store, text.slice(0, 20000)));
+});
+
+app.get('/api/memory', auth, (_req, res) => res.json({ memory: (store.state.memory || []).slice().reverse() }));
+app.delete('/api/memory/:id', auth, (req, res) => {
+  const m = forget(store, req.params.id);
+  m ? res.json({ ok: true }) : res.status(404).json({ error: 'Nie ma takiego faktu.' });
+});
+
+app.delete('/api/items/:id', auth, (req, res) => {
+  const r = deleteItem(store, req.params.id);
+  r ? res.json({ ok: true, kind: r.kind }) : res.status(404).json({ error: 'Nie ma takiej pozycji.' });
+});
+
+// ---------- Baza wiedzy ----------
+
+app.get('/api/kb', auth, (_req, res) => res.json({ docs: (store.state.kb || []).slice().reverse(), types: KB.KB_TYPES }));
+app.get('/api/kb/search', auth, async (req, res) => {
+  const hits = await KB.searchDocs(store, String(req.query.q || ''), { limit: 30 });
+  res.json({ results: hits.map((h) => ({ ...h.entry, snippet: h.snippet })) });
+});
+app.get('/api/kb/:id', auth, async (req, res) => {
+  const doc = await KB.getDoc(store, req.params.id);
+  doc ? res.json(doc) : res.status(404).json({ error: 'Nie ma takiego dokumentu.' });
+});
+app.post('/api/kb', auth, async (req, res) => {
+  try {
+    res.json(await KB.addDoc(store, req.body || {}));
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+app.put('/api/kb/:id', auth, async (req, res) => {
+  const d = await KB.updateDoc(store, req.params.id, req.body || {});
+  d ? res.json(d) : res.status(404).json({ error: 'Nie ma takiego dokumentu.' });
+});
+app.delete('/api/kb/:id', auth, async (req, res) => {
+  const d = await KB.deleteDoc(store, req.params.id);
+  d ? res.json({ ok: true }) : res.status(404).json({ error: 'Nie ma takiego dokumentu.' });
 });
 
 app.use(express.static(join(ROOT, 'web')));

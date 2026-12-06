@@ -34,10 +34,20 @@
 <!-- Panel -->
 <div id="app" class="app" hidden>
   <header class="topbar reveal">
-    <p class="wordmark">JARVIS</p>
+    <a class="wordmark" href="#/">JARVIS</a>
     <p class="status" id="status"><span class="status__dot"></span><span id="statusText">online</span></p>
   </header>
 
+  <nav class="nav reveal" aria-label="Sekcje">
+    <a href="#/" data-nav="centrum">Centrum</a>
+    <a href="#/wydatki" data-nav="wydatki">Wydatki</a>
+    <a href="#/zadania" data-nav="zadania">Zadania</a>
+    <a href="#/notatki" data-nav="notatki">Notatki</a>
+    <a href="#/wiedza" data-nav="wiedza">Baza wiedzy</a>
+    <a href="#/pamiec" data-nav="pamiec">Pamięć</a>
+  </nav>
+
+  <div class="page" data-page="centrum">
   <section class="hero">
     <div class="hero__text">
       <p class="eyebrow reveal" id="today"></p>
@@ -88,6 +98,13 @@
       </section>
     </div>
   </main>
+  </div>
+
+  <div class="page sub" data-page="wydatki" hidden></div>
+  <div class="page sub" data-page="zadania" hidden></div>
+  <div class="page sub" data-page="notatki" hidden></div>
+  <div class="page sub" data-page="wiedza" hidden></div>
+  <div class="page sub" data-page="pamiec" hidden></div>
 </div>
 
 <!-- Pasek rozmowy -->
@@ -106,6 +123,7 @@
 </div>
 
 <script src="/orb.js"></script>
+<script src="/pages.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

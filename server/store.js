@@ -3,11 +3,12 @@
 // - Lokalnie: plik data/state.json.
 // Cały stan to jeden obiekt JSON trzymany pod jednym kluczem; przy jednym użytkowniku to wystarcza.
 
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const KEY = 'jarvis:state';
+const DOC_PREFIX = 'jarvis:kb:';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FILE = join(ROOT, 'data', 'state.json');
 
@@ -22,6 +23,7 @@ export function emptyState() {
     notes: [], // { id, text, at }
     memory: [], // pamięć długotrwała: { id, text, at } – fakty o szefie, ludziach, projektach
     chat: [], // ostatnie wiadomości: { role: 'user'|'assistant', text, at }
+    kb: [], // indeks bazy wiedzy: { id, title, type, tags, size, preview, createdAt, updatedAt } – treść osobno (getDoc)
     settings: {
       briefingTime: '07:30',
       summaryTime: '21:00',
@@ -57,6 +59,17 @@ class UpstashBackend {
   async save(state) {
     await this.cmd(['SET', KEY, JSON.stringify(state)]);
   }
+  // Dokumenty bazy wiedzy trzymamy pod osobnymi kluczami, żeby główny stan był mały
+  async getDoc(id) {
+    const raw = await this.cmd(['GET', `${DOC_PREFIX}${id}`]);
+    return raw ? JSON.parse(raw) : null;
+  }
+  async setDoc(id, doc) {
+    await this.cmd(['SET', `${DOC_PREFIX}${id}`, JSON.stringify(doc)]);
+  }
+  async delDoc(id) {
+    await this.cmd(['DEL', `${DOC_PREFIX}${id}`]);
+  }
 }
 
 class FileBackend {
@@ -75,6 +88,24 @@ class FileBackend {
   async save(state) {
     await mkdir(dirname(this.file), { recursive: true });
     await writeFile(this.file, JSON.stringify(state, null, 2));
+  }
+  docFile(id) {
+    return join(dirname(this.file), 'kb', `${Number(id)}.json`);
+  }
+  async getDoc(id) {
+    try {
+      return JSON.parse(await readFile(this.docFile(id), 'utf8'));
+    } catch (e) {
+      if (e.code === 'ENOENT') return null;
+      throw e;
+    }
+  }
+  async setDoc(id, doc) {
+    await mkdir(dirname(this.docFile(id)), { recursive: true });
+    await writeFile(this.docFile(id), JSON.stringify(doc));
+  }
+  async delDoc(id) {
+    await unlink(this.docFile(id)).catch(() => {});
   }
 }
 
@@ -109,6 +140,16 @@ export class Store {
     return this.state.nextId++;
   }
 
+  getDoc(id) {
+    return this.backend.getDoc(id);
+  }
+  setDoc(id, doc) {
+    return this.backend.setDoc(id, doc);
+  }
+  delDoc(id) {
+    return this.backend.delDoc(id);
+  }
+
   /** Zapis z małym opóźnieniem, żeby seria zmian dała jeden zapis. */
   save() {
     clearTimeout(this._timer);
@@ -129,7 +170,17 @@ export class Store {
 export class MemoryBackend {
   constructor(initial = null) {
     this.data = initial;
+    this.docs = new Map();
     this.name = 'memory';
+  }
+  async getDoc(id) {
+    return this.docs.get(Number(id)) ?? null;
+  }
+  async setDoc(id, doc) {
+    this.docs.set(Number(id), doc);
+  }
+  async delDoc(id) {
+    this.docs.delete(Number(id));
   }
   async load() {
     return this.data;
