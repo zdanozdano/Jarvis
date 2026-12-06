@@ -99,7 +99,7 @@
           <h3 class="day">Do zrobienia</h3>
           <ul class="tasks">${open.length ? open.map((t) => `
             <li class="task" data-id="${t.id}">
-              <button class="task__check" aria-label="Zrobione: ${esc(t.text)}" style="color:var(--surface)">${CHECK}</button>
+              <button class="task__check" aria-label="Zrobione: ${esc(t.text)}" style="color:#fff">${CHECK}</button>
               <span class="task__text">${esc(t.text)}</span>
               <button class="row__del" data-del="${t.id}" aria-label="Usuń zadanie">×</button>
             </li>`).join('') : `<li class="empty">Czysto. Dodaj: <code data-try="zadanie: ">zadanie: …</code></li>`}</ul>

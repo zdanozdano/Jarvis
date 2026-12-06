@@ -6,9 +6,9 @@ let state = null;
 const DAYS = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
 const MONTHS = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia'];
 const CAT_COLORS = {
-  jedzenie: 'oklch(60% 0.17 256)', transport: 'oklch(72% 0.12 225)', rachunki: 'oklch(45% 0.13 265)',
-  rozrywka: 'oklch(68% 0.13 290)', zdrowie: 'oklch(74% 0.11 190)', dom: 'oklch(80% 0.07 245)',
-  ubrania: 'oklch(56% 0.1 300)', inne: 'oklch(85% 0.03 250)',
+  jedzenie: 'oklch(62% 0.23 27)', transport: 'oklch(84% 0.13 172)', rachunki: 'oklch(78% 0.15 70)',
+  rozrywka: 'oklch(68% 0.17 330)', zdrowie: 'oklch(75% 0.13 140)', dom: 'oklch(72% 0.12 230)',
+  ubrania: 'oklch(65% 0.16 300)', inne: 'oklch(60% 0.02 25)',
 };
 const EXAMPLES = [
   'wydatek 32 zł kawa i ciastko',
@@ -123,7 +123,7 @@ function renderTasks() {
   }
   el.innerHTML = state.tasks.map((t, i) => `
     <li class="task" data-n="${i + 1}">
-      <button class="task__check" aria-label="Oznacz jako zrobione: ${esc(t.text)}" style="color:var(--surface)">${CHECK}</button>
+      <button class="task__check" aria-label="Oznacz jako zrobione: ${esc(t.text)}" style="color:#fff">${CHECK}</button>
       <span class="task__text">${esc(t.text)}</span>
       <span class="task__num">${i + 1}</span>
     </li>`).join('');
@@ -169,8 +169,25 @@ function renderStatus() {
   $('statusText').textContent = ok ? `online · Telegram ✓ · ${brain}` : 'online · napisz /start do bota';
 }
 
+function renderStats() {
+  const now = new Date();
+  const today = state.upcoming.filter((i) => dayKey(new Date(i.at)) === dayKey(now) && new Date(i.at) >= now).length;
+  const row = (k, v, cls = '') => `<div class="stat ${cls}"><dt>${k}</dt><dd>${v}</dd></div>`;
+  $('stats').innerHTML = [
+    row('Zadania', pad(state.tasks.length)),
+    row('Dziś w kalendarzu', pad(today)),
+    row('Zrobione dziś', pad(state.doneToday || 0)),
+    row('Wydatki / mies.', `${zl(state.money.month)} zł`),
+    row('Pamięć', `${state.memoryCount || 0} ${plural(state.memoryCount || 0, 'fakt', 'fakty', 'faktów')}`),
+    row('Baza wiedzy', `${state.kbCount || 0} dok.`),
+    row('Mózg AI', state.brain ? 'online' : 'offline', state.brain ? 'stat--ok' : 'stat--off'),
+    row('Telegram', state.owner ? 'połączony' : 'czeka na /start', state.owner ? 'stat--ok' : 'stat--off'),
+  ].join('');
+}
+
 function renderAll() {
   renderHeader();
+  renderStats();
   renderSummary();
   renderTimeline();
   renderTasks();

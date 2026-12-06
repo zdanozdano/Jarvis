@@ -1,34 +1,24 @@
-// Kula Jarvisa: rdzeń ze światła + obracająca się chmura punktów (sfera Fibonacciego).
-// Stany: 'idle' (spokój), 'think' (przyspiesza i faluje), 'pulse' (fala po odpowiedzi).
+// Rdzeń Jarvisa w stylu HUD: czerwony rdzeń, pierścienie z podziałką, turkusowe łuki, skaner.
+// Stany: 'idle' (spokój), 'think' (przyspiesza, pulsuje), 'pulse' (fala po odpowiedzi).
+// API bez zmian: JarvisOrb.mount(canvas), JarvisOrb.setState(state).
 (() => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const N = 560;
-  const GOLDEN = Math.PI * (3 - Math.sqrt(5));
-  const easeOutExpo = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
+  const RED = [255, 46, 46];
+  const TEAL = [64, 230, 190];
+  const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
+  const easeOut = (t) => (t >= 1 ? 1 : 1 - Math.pow(1 - t, 3));
+  const TAU = Math.PI * 2;
 
-  // Punkty na sferze jednostkowej + losowy punkt startowy do „składania się”
-  const base = Array.from({ length: N }, (_, i) => {
-    const y = 1 - (i / (N - 1)) * 2;
-    const r = Math.sqrt(1 - y * y);
-    const th = GOLDEN * i;
-    const lat = Math.asin(y);
-    return {
-      x: Math.cos(th) * r, y, z: Math.sin(th) * r, lat,
-      sx: (Math.random() - 0.5) * 5, sy: (Math.random() - 0.5) * 5, sz: (Math.random() - 0.5) * 5,
-      delay: Math.random() * 0.35,
-    };
-  });
-
-  class Orb {
-    constructor(canvas) {
+  class Reactor {
+    constructor(canvas, { label = 'J.A.R.V.I.S' } = {}) {
       this.c = canvas;
       this.ctx = canvas.getContext('2d');
-      this.rot = 0;
-      this.speed = 0.0018;
-      this.energy = 0; // 0 = spokój, 1 = myślenie
-      this.targetEnergy = 0;
+      this.label = label;
+      this.energy = 0;
+      this.target = 0;
       this.ripples = [];
       this.born = performance.now();
+      this.spin = 0;
       this.visible = true;
       new ResizeObserver(() => this.resize()).observe(canvas);
       new IntersectionObserver(([e]) => (this.visible = e.isIntersecting)).observe(canvas);
@@ -39,143 +29,155 @@
       const w = this.c.clientWidth || 300;
       this.c.width = this.c.height = Math.round(w * dpr);
       this.size = this.c.width;
-      this.dpr = dpr;
     }
     set state(s) {
-      this.targetEnergy = s === 'think' ? 1 : 0;
-      if (s === 'pulse') this.ripples.push({ t0: performance.now() });
+      this.target = s === 'think' ? 1 : 0;
+      if (s === 'pulse') this.ripples.push(performance.now());
     }
+
+    ring(r, width, color, from = 0, to = TAU) {
+      const { ctx } = this;
+      ctx.beginPath();
+      ctx.arc(this.cx, this.cy, r, from, to);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+    ticks(r, count, len, width, color, rot = 0, every = 0, longLen = len) {
+      const { ctx, cx, cy } = this;
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const a = rot + (i / count) * TAU;
+        const l = every && i % every === 0 ? longLen : len;
+        ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+        ctx.lineTo(cx + Math.cos(a) * (r - l), cy + Math.sin(a) * (r - l));
+      }
+      ctx.stroke();
+    }
+
     frame(now) {
       if (!this.visible || !this.size) return;
-      const { ctx, size, dpr } = this;
-      const cx = size / 2, cy = size / 2;
-      const R = size * 0.36;
+      const { ctx, size } = this;
+      const cx = (this.cx = size / 2);
+      const cy = (this.cy = size / 2);
+      const R = size * 0.47;
       const t = (now - this.born) / 1000;
-
-      this.energy += (this.targetEnergy - this.energy) * 0.05;
+      const boot = reduce ? 1 : easeOut(Math.min(1, t / 1.6));
+      this.energy += (this.target - this.energy) * 0.06;
       const e = this.energy;
-      this.rot += reduce ? 0.0006 : this.speed + e * 0.014;
-      const assemble = reduce ? 1 : easeOutExpo(Math.min(1, t / 1.8));
+      this.spin += reduce ? 0.0008 : 0.004 + e * 0.025;
+      const s = this.spin;
+      const u = size / 400; // jednostka grubości linii
 
       ctx.clearRect(0, 0, size, size);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(0.6 + 0.4 * boot, 0.6 + 0.4 * boot);
+      ctx.translate(-cx, -cy);
+      ctx.globalAlpha = boot;
 
-      // Poświata
-      const halo = ctx.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 1.45);
-      halo.addColorStop(0, `oklch(80% 0.1 252 / ${0.32 + e * 0.18})`);
-      halo.addColorStop(1, 'oklch(95% 0.03 250 / 0)');
-      ctx.fillStyle = halo;
+      // Poświata rdzenia
+      const glowR = R * (0.62 + e * 0.08 + Math.sin(t * 2) * 0.01);
+      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
+      glow.addColorStop(0, rgba(RED, 0.55 + e * 0.25));
+      glow.addColorStop(0.45, rgba(RED, 0.18 + e * 0.12));
+      glow.addColorStop(1, rgba(RED, 0));
+      ctx.fillStyle = glow;
       ctx.fillRect(0, 0, size, size);
 
-      // Rzut punktów
-      const tilt = 0.42 + Math.sin(t * 0.25) * 0.06;
-      const cosR = Math.cos(this.rot), sinR = Math.sin(this.rot);
-      const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
-      const breathe = 1 + Math.sin(t * 1.3) * 0.012 + e * 0.05;
-      const pts = [];
-      for (const p of base) {
-        const wave = 1 + e * 0.07 * Math.sin(p.lat * 7 + t * 5) + 0.015 * Math.sin(p.lat * 3 - t * 1.2);
-        const k = easeOutExpo(Math.max(0, Math.min(1, (assemble - p.delay) / (1 - p.delay))));
-        let x = (p.x * wave) * k + p.sx * (1 - k);
-        let y = (p.y * wave) * k + p.sy * (1 - k);
-        let z = (p.z * wave) * k + p.sz * (1 - k);
-        // obrót wokół osi Y, potem pochylenie wokół X
-        const x1 = x * cosR + z * sinR;
-        const z1 = -x * sinR + z * cosR;
-        const y1 = y * cosT - z1 * sinT;
-        const z2 = y * sinT + z1 * cosT;
-        const persp = 3.2 / (3.2 - z2);
-        pts.push({ x: cx + x1 * R * 1.22 * breathe * persp, y: cy + y1 * R * 1.22 * breathe * persp, z: z2, k });
+      // Zewnętrzny pierścień + duża podziałka
+      this.ring(R, 1.2 * u, rgba(RED, 0.55));
+      this.ticks(R - 3 * u, 72, 6 * u, 1.2 * u, rgba(RED, 0.45), -s * 0.4, 6, 16 * u);
+
+      // Turkusowe łuki (obracają się w przeciwne strony)
+      ctx.shadowColor = rgba(TEAL, 0.9);
+      ctx.shadowBlur = 10 * u;
+      this.ring(R * 0.9, 2.4 * u, rgba(TEAL, 0.85), s * 0.7 + 3.6, s * 0.7 + 5.4);
+      this.ring(R * 0.9, 2.4 * u, rgba(TEAL, 0.85), s * 0.7 + 0.5, s * 0.7 + 1.5);
+      this.ring(R * 0.8, 2 * u, rgba(TEAL, 0.7 + e * 0.3), -s * 1.1 + 2.2, -s * 1.1 + 3.4);
+      this.ring(R * 0.8, 2 * u, rgba(TEAL, 0.5), -s * 1.1 + 5.2, -s * 1.1 + 5.8);
+      ctx.shadowBlur = 0;
+
+      // Środkowe pierścienie czerwone
+      this.ring(R * 0.72, 1 * u, rgba(RED, 0.35));
+      this.ring(R * 0.72, 3 * u, rgba(RED, 0.8), -s * 0.5, -s * 0.5 + 1.1);
+      this.ring(R * 0.72, 3 * u, rgba(RED, 0.8), -s * 0.5 + Math.PI, -s * 0.5 + Math.PI + 1.1);
+      this.ticks(R * 0.64, 120, 4 * u, 1 * u, rgba(RED, 0.5 + e * 0.3), s * 0.8);
+
+      // Skaner (wiązka)
+      const beamA = s * 2.2;
+      const beam = ctx.createConicGradient ? ctx.createConicGradient(beamA, cx, cy) : null;
+      if (beam) {
+        beam.addColorStop(0, rgba(RED, 0.14 + e * 0.16));
+        beam.addColorStop(0.05, rgba(RED, 0.05));
+        beam.addColorStop(0.12, rgba(RED, 0));
+        beam.addColorStop(1, rgba(RED, 0));
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * 0.86, 0, TAU);
+        ctx.fill();
       }
-      pts.sort((a, b) => a.z - b.z);
-
-      const drawPoints = (front) => {
-        for (const p of pts) {
-          if ((p.z >= 0) !== front) continue;
-          const depth = Math.min(1, Math.max(0, (p.z + 1) / 2)); // 0 tył … 1 przód
-          const a = (0.12 + depth * 0.75) * (0.35 + 0.65 * p.k);
-          const r = (0.55 + depth * 1.25) * dpr * (1 + e * 0.25);
-          ctx.fillStyle = `oklch(${52 + (1 - depth) * 25}% ${0.16 - (1 - depth) * 0.06} 256 / ${a})`;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      };
-
-      drawPoints(false);
 
       // Rdzeń
-      const coreR = R * (0.62 + e * 0.04 + Math.sin(t * 1.3) * 0.008) * assemble;
-      if (coreR > 1) {
-        const g = ctx.createRadialGradient(cx - coreR * 0.35, cy - coreR * 0.4, coreR * 0.05, cx, cy, coreR);
-        g.addColorStop(0, 'oklch(99.5% 0.005 250)');
-        g.addColorStop(0.35, 'oklch(88% 0.07 250)');
-        g.addColorStop(0.8, 'oklch(68% 0.15 255)');
-        g.addColorStop(1, 'oklch(60% 0.17 257)');
-        ctx.save();
-        ctx.shadowColor = 'oklch(65% 0.16 255 / 0.45)';
-        ctx.shadowBlur = coreR * 0.5;
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        // Ruch wewnątrz rdzenia
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
-        ctx.clip();
-        for (let i = 0; i < 3; i++) {
-          const ang = t * (0.35 + i * 0.17 + e * 0.9) + i * 2.1;
-          const bx = cx + Math.cos(ang) * coreR * 0.45;
-          const by = cy + Math.sin(ang * 1.3) * coreR * 0.4;
-          const br = coreR * (0.55 + 0.1 * Math.sin(t + i));
-          const bg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
-          bg.addColorStop(0, `oklch(97% 0.03 ${240 + i * 12} / ${0.38 + e * 0.15})`);
-          bg.addColorStop(1, 'oklch(97% 0.03 250 / 0)');
-          ctx.fillStyle = bg;
-          ctx.fillRect(cx - coreR, cy - coreR, coreR * 2, coreR * 2);
-        }
-        // odblask
-        const hl = ctx.createRadialGradient(cx - coreR * 0.38, cy - coreR * 0.45, 0, cx - coreR * 0.38, cy - coreR * 0.45, coreR * 0.45);
-        hl.addColorStop(0, 'oklch(99.5% 0.004 250 / 0.85)');
-        hl.addColorStop(1, 'oklch(99.5% 0.004 250 / 0)');
-        ctx.fillStyle = hl;
-        ctx.fillRect(cx - coreR, cy - coreR, coreR * 2, coreR * 2);
-        ctx.restore();
-      }
-
-      drawPoints(true);
+      const coreR = R * (0.36 + e * 0.025 + Math.sin(t * (2 + e * 6)) * 0.008);
+      const core = ctx.createRadialGradient(cx - coreR * 0.2, cy - coreR * 0.25, coreR * 0.05, cx, cy, coreR);
+      core.addColorStop(0, 'rgba(255,170,150,1)');
+      core.addColorStop(0.35, rgba(RED, 1));
+      core.addColorStop(0.8, 'rgba(150,10,14,1)');
+      core.addColorStop(1, 'rgba(60,0,4,1)');
+      ctx.shadowColor = rgba(RED, 0.9);
+      ctx.shadowBlur = 40 * u * (1 + e);
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR, 0, TAU);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      this.ring(coreR + 6 * u, 1.2 * u, rgba(RED, 0.9));
+      this.ticks(coreR + 18 * u, 60, 5 * u, 1.4 * u, rgba(RED, 0.75), -s * 1.6, 5, 9 * u);
 
       // Fale po odpowiedzi
-      this.ripples = this.ripples.filter((rp) => {
-        const p = (now - rp.t0) / 1400;
-        if (p >= 1) return false;
-        const rr = R * (0.65 + easeOutExpo(p) * 0.85);
-        ctx.strokeStyle = `oklch(62% 0.16 256 / ${(1 - p) * 0.45})`;
-        ctx.lineWidth = (1 - p) * 2.5 * dpr;
-        ctx.beginPath();
-        ctx.arc(cx, cy, rr, 0, Math.PI * 2);
-        ctx.stroke();
-        return true;
-      });
+      this.ripples = this.ripples.filter((t0) => now - t0 < 1400);
+      for (const t0 of this.ripples) {
+        const k = (now - t0) / 1400;
+        this.ring(coreR + (R - coreR) * easeOut(k), 2 * u, rgba(TEAL, 0.8 * (1 - k)));
+      }
+
+      // Napis
+      if (this.label) {
+        ctx.font = `600 ${Math.round(R * 0.11)}px "JetBrains Mono", ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(255,240,236,0.96)';
+        ctx.shadowColor = 'rgba(255,255,255,0.6)';
+        ctx.shadowBlur = 8 * u;
+        ctx.fillText(this.label, cx, cy + 1 * u);
+        ctx.shadowBlur = 0;
+      }
+      ctx.restore();
     }
   }
 
-  const orbs = [];
+  const all = [];
+  let started = false;
+  function loop(now) {
+    for (const r of all) r.frame(now);
+    requestAnimationFrame(loop);
+  }
+
   window.JarvisOrb = {
-    mount(canvas) {
-      const o = new Orb(canvas);
-      orbs.push(o);
-      return o;
+    mount(canvas, opts) {
+      const r = new Reactor(canvas, opts);
+      all.push(r);
+      if (!started) {
+        started = true;
+        requestAnimationFrame(loop);
+      }
+      return r;
     },
     setState(s) {
-      orbs.forEach((o) => (o.state = s));
+      for (const r of all) r.state = s;
     },
   };
-  const loop = (now) => {
-    orbs.forEach((o) => o.frame(now));
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
 })();
