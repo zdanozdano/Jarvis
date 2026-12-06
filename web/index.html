@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f8fe">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<title>Jarvis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@300;400;500;600&family=Unbounded:wght@300;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<!-- Logowanie -->
+<section id="login" class="login" hidden>
+  <canvas class="orb orb--login" data-orb aria-hidden="true"></canvas>
+  <p class="wordmark">JARVIS</p>
+  <h1 class="login__title">Witaj ponownie.</h1>
+  <form id="loginForm" class="login__form">
+    <label class="sr-only" for="pw">Hasło panelu</label>
+    <input id="pw" type="password" placeholder="Hasło panelu" autocomplete="current-password" required>
+    <button class="btn-primary" type="submit" aria-label="Wejdź">→</button>
+  </form>
+  <p class="login__err" id="loginErr" role="alert"></p>
+</section>
+
+<!-- Panel -->
+<div id="app" class="app" hidden>
+  <header class="topbar reveal">
+    <a class="wordmark" href="#/">JARVIS</a>
+    <p class="status" id="status"><span class="status__dot"></span><span id="statusText">online</span></p>
+  </header>
+
+  <nav class="nav reveal" aria-label="Sekcje">
+    <a href="#/" data-nav="centrum">Centrum</a>
+    <a href="#/wydatki" data-nav="wydatki">Wydatki</a>
+    <a href="#/zadania" data-nav="zadania">Zadania</a>
+    <a href="#/notatki" data-nav="notatki">Notatki</a>
+    <a href="#/wiedza" data-nav="wiedza">Baza wiedzy</a>
+    <a href="#/pamiec" data-nav="pamiec">Pamięć</a>
+  </nav>
+
+  <div class="page" data-page="centrum">
+  <section class="hero">
+    <div class="hero__text">
+      <p class="eyebrow reveal" id="today"></p>
+      <h1 class="greeting reveal" id="greeting"></h1>
+      <p class="summary reveal" id="summary"></p>
+      <p class="clock reveal" id="clock" aria-label="Godzina"></p>
+    </div>
+    <div class="hero__orb reveal">
+      <canvas class="orb orb--hero" data-orb aria-hidden="true"></canvas>
+      <p class="orb__state" id="orbState">Słucham</p>
+    </div>
+  </section>
+
+  <main class="board">
+    <section class="block block--timeline reveal" aria-labelledby="h-time">
+      <header class="block__head">
+        <h2 id="h-time">Oś czasu</h2>
+        <span class="block__meta">7 dni</span>
+      </header>
+      <ol class="timeline" id="timeline"></ol>
+    </section>
+
+    <div class="board__side">
+      <section class="block reveal" aria-labelledby="h-tasks">
+        <header class="block__head">
+          <h2 id="h-tasks">Zadania</h2>
+          <span class="block__meta" id="tasksMeta"></span>
+        </header>
+        <ul class="tasks" id="tasks"></ul>
+      </section>
+
+      <section class="block reveal" aria-labelledby="h-money">
+        <header class="block__head">
+          <h2 id="h-money">Pieniądze</h2>
+          <span class="block__meta">ten miesiąc</span>
+        </header>
+        <p class="money__total" id="moneyTotal"></p>
+        <p class="money__week" id="moneyWeek"></p>
+        <div class="money__bar" id="moneyBar" role="img"></div>
+        <ul class="money__legend" id="moneyLegend"></ul>
+      </section>
+
+      <section class="block reveal" aria-labelledby="h-notes">
+        <header class="block__head">
+          <h2 id="h-notes">Notatki</h2>
+        </header>
+        <ul class="notes" id="notes"></ul>
+      </section>
+    </div>
+  </main>
+  </div>
+
+  <div class="page sub" data-page="wydatki" hidden></div>
+  <div class="page sub" data-page="zadania" hidden></div>
+  <div class="page sub" data-page="notatki" hidden></div>
+  <div class="page sub" data-page="wiedza" hidden></div>
+  <div class="page sub" data-page="pamiec" hidden></div>
+</div>
+
+<!-- Pasek rozmowy -->
+<div class="dock" id="dock" hidden>
+  <div class="reply" id="reply" aria-live="polite" hidden>
+    <span class="reply__from">Jarvis</span>
+    <button class="reply__close" id="replyClose" type="button" aria-label="Zamknij odpowiedź">×</button>
+    <p class="reply__text" id="replyText"></p>
+  </div>
+  <form class="dock__form" id="cmd">
+    <span class="dock__spark" aria-hidden="true"></span>
+    <label class="sr-only" for="text">Polecenie dla Jarvisa</label>
+    <input id="text" autocomplete="off" enterkeyhint="send">
+    <button class="btn-primary" type="submit" aria-label="Wyślij">↑</button>
+  </form>
+</div>
+
+<script src="/orb.js"></script>
+<script src="/pages.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

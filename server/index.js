@@ -1,0 +1,225 @@
+// Start serwera Jarvisa: API panelu, bot Telegram, harmonogram.
+
+import express from 'express';
+import { timingSafeEqual, createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Store } from './store.js';
+import * as KB from './knowledge.js';
+import { parseExpenseFile, importExpenses } from './importer.js';
+import { deleteItem, addNote, forget, completeTask } from './actions.js';
+import { brainEnabled } from './brain.js';
+import { startGithubSync, syncGithub, syncSummary, githubStatus } from './github.js';
+import { createBot } from './bot.js';
+import { startScheduler } from './scheduler.js';
+import { handle, openTasks, upcoming, expensesView, moneyStats } from './jarvis.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.PORT) || 3000;
+const PASSWORD = (process.env.JARVIS_PASSWORD || '').trim(); // trim: spacje przy wklejaniu w Renderze
+const startedAt = Date.now();
+
+const store = Store.fromEnv();
+await store.load();
+console.log(`[store] dane: ${store.backendName}`);
+if (store.backendName === 'file' && process.env.RENDER) {
+  console.warn('[store] UWAGA: brak zmiennych Upstash – dane znikną przy restarcie!');
+}
+
+// Bot + harmonogram
+let tg = null;
+if (process.env.TELEGRAM_BOT_TOKEN) {
+  tg = createBot(process.env.TELEGRAM_BOT_TOKEN, store);
+  tg.start().catch((e) => console.error('[bot] nie wystartował:', e.message));
+} else {
+  console.warn('[bot] brak TELEGRAM_BOT_TOKEN – bot wyłączony');
+}
+const notify = tg ? tg.notify : async (text) => console.log('[notify]', text);
+const stopScheduler = startScheduler(store, notify);
+const stopGithub = startGithubSync(store);
+
+// Panel / API
+const app = express();
+app.use(express.json({ limit: '8mb' })); // duże pliki do bazy wiedzy i importu
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    uptime: Math.round((Date.now() - startedAt) / 1000),
+    store: store.backendName,
+    bot: Boolean(tg),
+    owner: Boolean(store.state.owner),
+    brain: brainEnabled(),
+    github: githubStatus(store.state).enabled,
+    time: new Date().toString(),
+  });
+});
+
+const hash = (s) => createHash('sha256').update(s).digest();
+function auth(req, res, next) {
+  if (!PASSWORD) return res.status(503).json({ error: 'Ustaw JARVIS_PASSWORD, żeby włączyć panel.' });
+  let given = (req.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  // Panel koduje hasło (polskie znaki nie mogą iść w nagłówku wprost)
+  try { given = decodeURIComponent(given); } catch { /* zostaw jak jest */ }
+  if (given && timingSafeEqual(hash(given), hash(PASSWORD))) return next();
+  res.status(401).json({ error: 'Złe hasło.' });
+}
+
+app.get('/api/state', auth, (_req, res) => {
+  const s = store.state;
+  const now = new Date();
+  res.json({
+    owner: s.owner ? { name: s.owner.name } : null,
+    brain: brainEnabled(),
+    memoryCount: (s.memory || []).length,
+    kbCount: (s.kb || []).length,
+    tasks: openTasks(s),
+    upcoming: upcoming(s, now, { days: 7 }).map((i) => ({ at: i.at.toISOString(), kind: i.kind, text: i.label })),
+    expenses: s.expenses.slice(-20).reverse(),
+    expensesSummary: expensesView(s, now),
+    money: moneyStats(s, now),
+    doneToday: s.tasks.filter((t) => t.doneAt && new Date(t.doneAt).toDateString() === now.toDateString()).length,
+    notes: s.notes.slice(-20).reverse(),
+    settings: s.settings,
+  });
+});
+
+app.post('/api/command', auth, async (req, res) => {
+  const text = String(req.body?.text || '').slice(0, 2000);
+  if (!text.trim()) return res.status(400).json({ error: 'Pusty tekst.' });
+  res.json(await handle(text, store));
+});
+
+// ---------- Podstrony panelu ----------
+
+app.get('/api/expenses', auth, (req, res) => {
+  const month = /^\d{4}-\d{2}$/.test(req.query.month || '') ? req.query.month : null;
+  const list = store.state.expenses
+    .filter((e) => {
+      if (!month) return true;
+      const d = new Date(e.at);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === month;
+    })
+    .slice()
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const months = [...new Set(store.state.expenses.map((e) => {
+    const d = new Date(e.at);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }))].sort().reverse();
+  res.json({ expenses: list, months });
+});
+
+app.post('/api/import/expenses', auth, (req, res) => {
+  try {
+    const { expenses, skipped } = parseExpenseFile(String(req.body?.text || ''));
+    const r = importExpenses(store, expenses);
+    res.json({ ...r, skipped, found: expenses.length });
+  } catch (e) {
+    res.status(400).json({ error: `Nie udało się odczytać pliku: ${e.message}` });
+  }
+});
+
+app.get('/api/tasks', auth, (_req, res) => {
+  const t = store.state.tasks;
+  res.json({
+    open: t.filter((x) => x.status !== 'done'),
+    done: t.filter((x) => x.status === 'done').sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || '')).slice(0, 100),
+  });
+});
+
+app.post('/api/tasks/:id/done', auth, (req, res) => {
+  const t = completeTask(store, req.params.id);
+  t ? res.json(t) : res.status(404).json({ error: 'Nie ma takiego otwartego zadania.' });
+});
+
+app.get('/api/notes', auth, (_req, res) => res.json({ notes: store.state.notes.slice().reverse() }));
+app.post('/api/notes', auth, (req, res) => {
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Pusta notatka.' });
+  res.json(addNote(store, text.slice(0, 20000)));
+});
+
+app.get('/api/memory', auth, (_req, res) => res.json({ memory: (store.state.memory || []).slice().reverse() }));
+app.delete('/api/memory/:id', auth, (req, res) => {
+  const m = forget(store, req.params.id);
+  m ? res.json({ ok: true }) : res.status(404).json({ error: 'Nie ma takiego faktu.' });
+});
+
+app.delete('/api/items/:id', auth, (req, res) => {
+  const r = deleteItem(store, req.params.id);
+  r ? res.json({ ok: true, kind: r.kind }) : res.status(404).json({ error: 'Nie ma takiej pozycji.' });
+});
+
+// ---------- Baza wiedzy ----------
+
+app.get('/api/kb', auth, (_req, res) => res.json({ docs: (store.state.kb || []).slice().reverse(), types: KB.KB_TYPES }));
+app.get('/api/kb/search', auth, async (req, res) => {
+  const hits = await KB.searchDocs(store, String(req.query.q || ''), { limit: 30 });
+  res.json({ results: hits.map((h) => ({ ...h.entry, snippet: h.snippet })) });
+});
+app.get('/api/kb/:id', auth, async (req, res) => {
+  const doc = await KB.getDoc(store, req.params.id);
+  doc ? res.json(doc) : res.status(404).json({ error: 'Nie ma takiego dokumentu.' });
+});
+app.post('/api/kb', auth, async (req, res) => {
+  try {
+    res.json(await KB.addDoc(store, req.body || {}));
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+app.put('/api/kb/:id', auth, async (req, res) => {
+  const d = await KB.updateDoc(store, req.params.id, req.body || {});
+  d ? res.json(d) : res.status(404).json({ error: 'Nie ma takiego dokumentu.' });
+});
+app.delete('/api/kb/:id', auth, async (req, res) => {
+  const d = await KB.deleteDoc(store, req.params.id);
+  d ? res.json({ ok: true }) : res.status(404).json({ error: 'Nie ma takiego dokumentu.' });
+});
+
+// ---------- GitHub ----------
+
+app.get('/api/github', auth, (_req, res) => res.json(githubStatus(store.state)));
+app.post('/api/github/sync', auth, async (req, res) => {
+  try {
+    const r = await syncGithub(store, { force: Boolean(req.body?.force) });
+    res.json({ ...r, message: syncSummary(r), status: githubStatus(store.state) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.use(express.static(join(ROOT, 'web')));
+
+const server = app.listen(PORT, (err) => {
+  if (err) {
+    console.error(`[http] nie mogę wystartować na porcie ${PORT}:`, err.message);
+    process.exit(1);
+  }
+  console.log(`[http] Jarvis na http://localhost:${PORT}`);
+});
+
+// Samobudzenie: darmowy Render usypia usługę po ~15 min bez ruchu z zewnątrz.
+// Co 10 min pukamy na własny publiczny adres (RENDER_EXTERNAL_URL ustawia Render).
+// Zapasowo budzi też GitHub Actions (.github/workflows/keepalive.yml) i UptimeRobot.
+const selfUrl = process.env.KEEPALIVE_URL || process.env.RENDER_EXTERNAL_URL;
+let keepAlive = null;
+if (selfUrl) {
+  const ping = () =>
+    fetch(`${selfUrl.replace(/\/$/, '')}/api/health`, { signal: AbortSignal.timeout(15000) })
+      .catch((e) => console.warn('[keepalive] brak odpowiedzi:', e.message));
+  keepAlive = setInterval(ping, 10 * 60 * 1000);
+  console.log(`[keepalive] co 10 min: ${selfUrl}/api/health`);
+}
+
+async function shutdown(sig) {
+  console.log(`[jarvis] ${sig} – zamykam`);
+  stopScheduler();
+  stopGithub();
+  clearInterval(keepAlive);
+  server.close();
+  await Promise.allSettled([tg?.stop(), store.flush()]);
+  process.exit(0);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
