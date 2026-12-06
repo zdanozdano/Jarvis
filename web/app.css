@@ -443,6 +443,16 @@ a.wordmark { text-decoration: none; }
 .composer :is(input, textarea, select):focus, .kb-bar input:focus { border-color: oklch(78% 0.08 252); box-shadow: 0 0 0 4px var(--accent-soft); }
 .composer > .btn-ghost, .composer > button { justify-self: end; }
 
+.gh {
+  display: flex; align-items: center; gap: var(--space-md); flex-wrap: wrap;
+  padding: var(--space-md) var(--space-lg); margin-bottom: var(--space-lg);
+  border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-ink); font-size: 0.875rem;
+}
+.gh--err { background: oklch(95% 0.03 25); color: oklch(45% 0.15 25); }
+.gh__icon { width: 18px; height: 18px; flex: none; }
+.gh__text { flex: 1 1 260px; }
+.gh code { font-size: 0.8125rem; background: var(--surface); padding: 1px 6px; border-radius: 6px; }
+.gh .btn-ghost:disabled { opacity: 0.6; cursor: progress; }
 .kb-bar { display: flex; gap: var(--space-md); margin-bottom: var(--space-lg); }
 .kb-bar input { border-radius: 999px; padding: 11px 18px; background: var(--surface); }
 .kb-bar .btn-primary { height: auto; }

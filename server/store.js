@@ -30,6 +30,7 @@ export function emptyState() {
       briefingEnabled: true,
       summaryEnabled: true,
     },
+    github: { repos: {}, lastSync: null, lastError: null }, // repo → { docId, pushedAt, syncedAt }
     meta: { lastBriefing: null, lastSummary: null },
     nextId: 1,
   };

@@ -1,0 +1,78 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Store, MemoryBackend } from '../server/store.js';
+import { getDoc } from '../server/knowledge.js';
+import { _setFetch, syncGithub, syncSummary, readRepoFile } from '../server/github.js';
+
+process.env.GITHUB_TOKEN = 'test-token';
+
+function fakeGithub(repos) {
+  const calls = [];
+  _setFetch(async (url, opts) => {
+    calls.push(url);
+    assert.match(opts.headers.Authorization, /^Bearer test-token$/);
+    const path = url.replace('https://api.github.com', '');
+    const json = (body, status = 200) => ({ ok: status < 400, status, statusText: '', json: async () => body, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
+    if (path.startsWith('/user/repos')) return json(path.includes('page=1') ? repos() : []);
+    const m = /^\/repos\/([^/]+\/[^/]+)\/(.*)$/.exec(path);
+    const r = repos().find((x) => x.full_name === m[1]);
+    if (m[2] === 'readme') return json(`# ${r.name}\nOpis projektu ${r.name}.`);
+    if (m[2].startsWith('commits')) return json([{ commit: { message: `zmiana w ${r.name}\nszczegóły`, author: { date: '2026-12-05T10:00:00Z' } } }]);
+    if (m[2].startsWith('git/trees')) return json({ tree: [{ type: 'blob', path: 'src/index.js' }, { type: 'blob', path: 'node_modules/x/y.js' }] });
+    if (m[2] === 'contents/package.json') return json('{"scripts":{"start":"node ."},"dependencies":{"express":"5"}}');
+    if (m[2] === 'contents/src/index.js') return json('console.log("hej")');
+    return json({ message: 'Not Found' }, 404);
+  });
+  return calls;
+}
+
+const repo = (name, pushed) => ({
+  name, full_name: `szef/${name}`, private: true, description: `Projekt ${name}`, html_url: `https://github.com/szef/${name}`,
+  language: 'JavaScript', default_branch: 'main', created_at: '2026-01-01T00:00:00Z', pushed_at: pushed, topics: [], archived: false,
+});
+
+test('GitHub: wczytuje repo, pomija niezmienione, aktualizuje i usuwa', async () => {
+  const store = new Store(new MemoryBackend());
+  await store.load();
+  let list = [repo('Jarvis', '2026-12-05T10:00:00Z'), repo('ovb', '2026-12-01T10:00:00Z')];
+  fakeGithub(() => list);
+
+  let r = await syncGithub(store);
+  assert.deepEqual(r.added, ['Jarvis', 'ovb']);
+  assert.equal(store.state.kb.length, 2);
+  const doc = await getDoc(store, store.state.github.repos['szef/Jarvis'].docId);
+  assert.equal(doc.type, 'projekt');
+  assert.match(doc.content, /Opis projektu Jarvis/);
+  assert.match(doc.content, /src\/index\.js/);
+  assert.doesNotMatch(doc.content, /node_modules/);
+  assert.match(doc.content, /Zależności: express/);
+  assert.match(doc.content, /2026-12-05 zmiana w Jarvis$/m);
+
+  r = await syncGithub(store);
+  assert.equal(r.unchanged, 2);
+  assert.equal(r.added.length + r.updated.length, 0);
+
+  list = [repo('Jarvis', '2026-12-06T09:00:00Z')];
+  r = await syncGithub(store);
+  assert.deepEqual(r.updated, ['Jarvis']);
+  assert.deepEqual(r.removed, ['ovb']);
+  assert.equal(store.state.kb.length, 1);
+  assert.match(syncSummary(r), /zaktualizowane: Jarvis/);
+
+  assert.equal(await readRepoFile(store, 'jarvis', 'src/index.js'), 'console.log("hej")');
+  await assert.rejects(readRepoFile(store, 'nieznane', 'a.js'), /Nie znam/);
+});
+
+test('GitHub: filtr GITHUB_REPOS i błąd tokenu', async () => {
+  const store = new Store(new MemoryBackend());
+  await store.load();
+  process.env.GITHUB_REPOS = 'ovb';
+  fakeGithub(() => [repo('Jarvis', 'a'), repo('ovb', 'b')]);
+  const r = await syncGithub(store);
+  assert.deepEqual(r.added, ['ovb']);
+  delete process.env.GITHUB_REPOS;
+
+  _setFetch(async () => ({ ok: false, status: 401, statusText: 'Unauthorized' }));
+  await assert.rejects(syncGithub(store), /zły albo wygasły GITHUB_TOKEN/);
+  assert.match(store.state.github.lastError, /GITHUB_TOKEN/);
+});

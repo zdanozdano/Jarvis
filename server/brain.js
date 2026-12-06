@@ -6,6 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import * as A from './actions.js';
 import { openTasks, upcoming, moneyStats, fmtWhen, money } from './jarvis.js';
 import { addDoc, getDoc, searchDocs, kbOverview, KB_TYPES } from './knowledge.js';
+import { syncGithub, syncSummary, readRepoFile, githubEnabled } from './github.js';
 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
 const EFFORT = process.env.ANTHROPIC_EFFORT || 'low';
@@ -34,6 +35,7 @@ Działanie:
 - Pamięć: kiedy szef zdradzi coś trwałego o sobie, swoich ludziach, firmach, projektach, celach albo preferencjach – zapisz to narzędziem remember (jedno zwięzłe zdanie na fakt). Nie zapisuj rzeczy jednorazowych (to są zadania/przypomnienia). Gdy fakt się zmieni, usuń stary (forget) i zapisz nowy.
 - Korzystaj z sekcji „Pamięć”, żeby odpowiadać jak ktoś, kto zna szefa od dawna.
 - Baza wiedzy (sekcja „Baza wiedzy”) to prompty, skille, opisy aplikacji i dokumenty szefa. Gdy pytanie może ich dotyczyć, znajdź je (search_knowledge) i przeczytaj (read_knowledge), zanim odpowiesz. Gdy szef prosi o swój prompt – podaj jego treść dosłownie. Gdy przyśle dłuższy materiał do zapamiętania (prompt, instrukcję, opis), zapisz go narzędziem save_knowledge.
+- Projekty szefa z GitHuba są w bazie wiedzy jako dokumenty typu „projekt” (tytuł „nazwa (GitHub)”): opis, README, lista plików i ostatnie zmiany. Gdy pytanie dotyczy projektu, przeczytaj jego dokument; gdy potrzebujesz konkretnego pliku z kodu, użyj github_read_file. Gdy szef prosi o świeże dane z GitHuba, użyj github_sync.
 - Płatności, wysyłanie wiadomości do innych ludzi i inne nieodwracalne działania: nie masz do nich narzędzi – powiedz, co trzeba zrobić.
 - Nie zmyślaj danych, których nie masz; sprawdź je narzędziem.`;
 
@@ -94,6 +96,12 @@ export const TOOLS = [
       },
       ['title', 'type', 'content'],
     ),
+  },
+  { name: 'github_sync', description: 'Odświeża dokumenty o repozytoriach szefa z GitHuba (nowe, zmienione, usunięte).', input_schema: obj({}) },
+  {
+    name: 'github_read_file',
+    description: 'Czyta jeden plik z repozytorium szefa na GitHubie (ścieżki plików są w dokumencie projektu).',
+    input_schema: obj({ repo: str('Nazwa repo, np. Jarvis albo wlasciciel/Jarvis'), path: str('Ścieżka pliku, np. src/index.js') }),
   },
   {
     name: 'update_settings',
@@ -195,6 +203,12 @@ export async function runTool(name, input, store, now = new Date()) {
       const d = await addDoc(store, input, now);
       return `Zapisano w bazie wiedzy id=${d.id}.`;
     }
+    case 'github_sync': {
+      if (!githubEnabled()) return 'GitHub nie jest podłączony (brak GITHUB_TOKEN na serwerze).';
+      return syncSummary(await syncGithub(store, { now }));
+    }
+    case 'github_read_file':
+      return await readRepoFile(store, input.repo, input.path);
     case 'update_settings': {
       const time = /^([01]\d|2[0-3]):[0-5]\d$/;
       for (const k of ['briefingTime', 'summaryTime']) {

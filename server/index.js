@@ -9,6 +9,7 @@ import * as KB from './knowledge.js';
 import { parseExpenseFile, importExpenses } from './importer.js';
 import { deleteItem, addNote, forget, completeTask } from './actions.js';
 import { brainEnabled } from './brain.js';
+import { startGithubSync, syncGithub, syncSummary, githubStatus } from './github.js';
 import { createBot } from './bot.js';
 import { startScheduler } from './scheduler.js';
 import { handle, openTasks, upcoming, expensesView, moneyStats } from './jarvis.js';
@@ -35,6 +36,7 @@ if (process.env.TELEGRAM_BOT_TOKEN) {
 }
 const notify = tg ? tg.notify : async (text) => console.log('[notify]', text);
 const stopScheduler = startScheduler(store, notify);
+const stopGithub = startGithubSync(store);
 
 // Panel / API
 const app = express();
@@ -48,6 +50,7 @@ app.get('/api/health', (_req, res) => {
     bot: Boolean(tg),
     owner: Boolean(store.state.owner),
     brain: brainEnabled(),
+    github: githubStatus(store.state).enabled,
     time: new Date().toString(),
   });
 });
@@ -174,9 +177,27 @@ app.delete('/api/kb/:id', auth, async (req, res) => {
   d ? res.json({ ok: true }) : res.status(404).json({ error: 'Nie ma takiego dokumentu.' });
 });
 
+// ---------- GitHub ----------
+
+app.get('/api/github', auth, (_req, res) => res.json(githubStatus(store.state)));
+app.post('/api/github/sync', auth, async (req, res) => {
+  try {
+    const r = await syncGithub(store, { force: Boolean(req.body?.force) });
+    res.json({ ...r, message: syncSummary(r), status: githubStatus(store.state) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
 app.use(express.static(join(ROOT, 'web')));
 
-const server = app.listen(PORT, () => console.log(`[http] Jarvis na http://localhost:${PORT}`));
+const server = app.listen(PORT, (err) => {
+  if (err) {
+    console.error(`[http] nie mogę wystartować na porcie ${PORT}:`, err.message);
+    process.exit(1);
+  }
+  console.log(`[http] Jarvis na http://localhost:${PORT}`);
+});
 
 // Samobudzenie: darmowy Render usypia usługę po ~15 min bez ruchu z zewnątrz.
 // Co 10 min pukamy na własny publiczny adres (RENDER_EXTERNAL_URL ustawia Render).
@@ -194,6 +215,7 @@ if (selfUrl) {
 async function shutdown(sig) {
   console.log(`[jarvis] ${sig} – zamykam`);
   stopScheduler();
+  stopGithub();
   clearInterval(keepAlive);
   server.close();
   await Promise.allSettled([tg?.stop(), store.flush()]);
