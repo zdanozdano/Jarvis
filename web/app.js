@@ -165,7 +165,8 @@ function renderNotes() {
 function renderStatus() {
   const ok = Boolean(state.owner);
   $('status').classList.toggle('status--warn', !ok);
-  $('statusText').textContent = ok ? 'online · Telegram połączony' : 'online · napisz /start do bota';
+  const brain = state.brain ? `mózg AI ✓${state.memoryCount ? ` · pamięta ${state.memoryCount} ${plural(state.memoryCount, 'fakt', 'fakty', 'faktów')}` : ''}` : 'bez mózgu AI';
+  $('statusText').textContent = ok ? `online · Telegram ✓ · ${brain}` : 'online · napisz /start do bota';
 }
 
 function renderAll() {

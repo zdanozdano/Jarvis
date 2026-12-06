@@ -18,13 +18,23 @@ Osobisty asystent działający 24/7 w chmurze. Rozmawiasz z nim przez **bota na 
 - **Dane:** w Upstash Redis na hostingu, lokalnie w pliku `data/state.json`.
 - **Panel WWW (PWA):** żywa kula Jarvisa, oś czasu na 7 dni, zadania do odhaczania, wydatki z podziałem na kategorie, notatki i pasek rozmowy. Panel jest chroniony hasłem, a na telefonie dodajesz go do ekranu początkowego jak aplikację.
 
+## Mózg AI i pamięć (faza 3)
+
+Po dodaniu `ANTHROPIC_API_KEY` w Renderze Jarvis rozumie normalną mowę i sam używa narzędzi: dodaje zadania, spotkania, przypomnienia, wydatki i notatki, szuka w nich, zmienia ustawienia. Ma też **pamięć długotrwałą**: zapisuje trwałe fakty o Tobie (`/pamiec` pokazuje, co wie) i pamięta ostatnie wiadomości rozmowy.
+
+- Proste polecenia z reguł i komendy `/…` idą bez AI, więc są szybkie i darmowe.
+- Model: `claude-opus-5-5` (`ANTHROPIC_MODEL`), głębokość myślenia `low` (`ANTHROPIC_EFFORT`).
+- Gdy API nie odpowiada albo skończą się środki, Jarvis mówi o tym wprost i dalej działa na regułach.
+
 ## Struktura
 
 | Ścieżka | Co robi |
 |---|---|
 | `server/index.js` | start serwera, API panelu, `/api/health` |
 | `server/bot.js` | bot Telegram (grammY) |
-| `server/jarvis.js` | logika: obsługa poleceń, briefing, podsumowania |
+| `server/jarvis.js` | logika: kierowanie wiadomości (reguły albo AI), briefing, podsumowania |
+| `server/brain.js` | mózg: Claude API, narzędzia, pamięć długotrwała |
+| `server/actions.js` | operacje na danych wspólne dla reguł i AI |
 | `server/scheduler.js` | sprawdzanie co 30 s: przypomnienia, spotkania, briefing |
 | `server/store.js` | dane: Upstash Redis albo plik JSON |
 | `shared/parser.js` | reguły po polsku (działają bez AI) |
@@ -55,6 +65,6 @@ npm test
 
 1. ✅ Serwer, bot, reguły, harmonogram, baza
 2. ✅ Panel PWA (wersja 1); dalej: kalendarz, ustawienia, edycja wpisów
-3. Mózg AI (Claude API) i głos (ElevenLabs), notatki głosowe
+3. ✅ Mózg AI (Claude API) i pamięć długotrwała; dalej: głos (ElevenLabs), notatki głosowe
 4. „Jarvis dzwoni” (web push + rozmowa głosowa), skrót Siri, wspólnik
 5. Raporty z projektów, agenci, zadania w przeglądarce

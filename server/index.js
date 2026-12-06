@@ -5,6 +5,7 @@ import { timingSafeEqual, createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from './store.js';
+import { brainEnabled } from './brain.js';
 import { createBot } from './bot.js';
 import { startScheduler } from './scheduler.js';
 import { handle, openTasks, upcoming, expensesView, moneyStats } from './jarvis.js';
@@ -43,6 +44,7 @@ app.get('/api/health', (_req, res) => {
     store: store.backendName,
     bot: Boolean(tg),
     owner: Boolean(store.state.owner),
+    brain: brainEnabled(),
     time: new Date().toString(),
   });
 });
@@ -62,6 +64,8 @@ app.get('/api/state', auth, (_req, res) => {
   const now = new Date();
   res.json({
     owner: s.owner ? { name: s.owner.name } : null,
+    brain: brainEnabled(),
+    memoryCount: (s.memory || []).length,
     tasks: openTasks(s),
     upcoming: upcoming(s, now, { days: 7 }).map((i) => ({ at: i.at.toISOString(), kind: i.kind, text: i.label })),
     expenses: s.expenses.slice(-20).reverse(),
@@ -73,10 +77,10 @@ app.get('/api/state', auth, (_req, res) => {
   });
 });
 
-app.post('/api/command', auth, (req, res) => {
+app.post('/api/command', auth, async (req, res) => {
   const text = String(req.body?.text || '').slice(0, 2000);
   if (!text.trim()) return res.status(400).json({ error: 'Pusty tekst.' });
-  res.json(handle(text, store));
+  res.json(await handle(text, store));
 });
 
 app.use(express.static(join(ROOT, 'web')));

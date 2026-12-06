@@ -20,6 +20,8 @@ export function emptyState() {
     events: [], // { id, text, at, notified: false }
     reminders: [], // { id, text, at, sent: false }
     notes: [], // { id, text, at }
+    memory: [], // pamięć długotrwała: { id, text, at } – fakty o szefie, ludziach, projektach
+    chat: [], // ostatnie wiadomości: { role: 'user'|'assistant', text, at }
     settings: {
       briefingTime: '07:30',
       summaryTime: '21:00',

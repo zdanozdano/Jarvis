@@ -15,19 +15,19 @@ async function freshStore() {
 
 test('zadania: dodaj, lista, zrobione', async () => {
   const store = await freshStore();
-  handle('zadanie: A', store, NOW);
-  handle('zadanie: B', store, NOW);
-  assert.match(handle('/zadania', store, NOW).reply, /1\. A\n2\. B/);
-  assert.match(handle('/zrobione 2', store, NOW).reply, /Zrobione: B/);
-  assert.match(handle('/zadania', store, NOW).reply, /1\. A$/);
-  assert.match(handle('/zrobione 5', store, NOW).reply, /Podaj numer/);
+  await handle('zadanie: A', store, NOW, { useBrain: false });
+  await handle('zadanie: B', store, NOW, { useBrain: false });
+  assert.match((await handle('/zadania', store, NOW, { useBrain: false })).reply, /1\. A\n2\. B/);
+  assert.match((await handle('/zrobione 2', store, NOW, { useBrain: false })).reply, /Zrobione: B/);
+  assert.match((await handle('/zadania', store, NOW, { useBrain: false })).reply, /1\. A$/);
+  assert.match((await handle('/zrobione 5', store, NOW, { useBrain: false })).reply, /Podaj numer/);
 });
 
 test('wydatki: suma tygodnia i kategorie', async () => {
   const store = await freshStore();
-  handle('wydatek 45 zł obiad', store, NOW);
-  handle('wydatek 100 paliwo firma', store, NOW);
-  const r = handle('/wydatki', store, NOW).reply;
+  await handle('wydatek 45 zł obiad', store, NOW, { useBrain: false });
+  await handle('wydatek 100 paliwo firma', store, NOW, { useBrain: false });
+  const r = (await handle('/wydatki', store, NOW, { useBrain: false })).reply;
   assert.match(r, /Ten tydzień: 145,00 zł/);
   assert.match(r, /firmowe: 100,00 zł/);
   assert.match(r, /transport: 100,00 zł/);
@@ -36,8 +36,8 @@ test('wydatki: suma tygodnia i kategorie', async () => {
 test('harmonogram: przypomnienie, spotkanie, briefing', async () => {
   const store = await freshStore();
   store.state.settings.summaryEnabled = false;
-  handle('przypomnij za 20 min zadzwoń do mamy', store, NOW);
-  handle('spotkanie o 11:00 call', store, NOW);
+  await handle('przypomnij za 20 min zadzwoń do mamy', store, NOW, { useBrain: false });
+  await handle('spotkanie o 11:00 call', store, NOW, { useBrain: false });
   store.state.meta.lastBriefing = '2026-12-05';
 
   const sent = [];
@@ -61,7 +61,7 @@ test('harmonogram: gdy wysyłka się nie uda, przypomnienie czeka', async () => 
   const store = await freshStore();
   store.state.settings.briefingEnabled = false;
   store.state.settings.summaryEnabled = false;
-  handle('przypomnij za 1 min test', store, NOW);
+  await handle('przypomnij za 1 min test', store, NOW, { useBrain: false });
   const fail = async () => { throw new Error('offline'); };
   const origError = console.error;
   console.error = () => {};

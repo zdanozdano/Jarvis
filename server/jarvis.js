@@ -2,6 +2,8 @@
 // Wejście: tekst od szefa. Wyjście: odpowiedź tekstowa (zwykły tekst, bez Markdown).
 
 import { parse } from '../shared/parser.js';
+import { brainEnabled, think, describeError } from './brain.js';
+import { logChat } from './actions.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 export const fmtTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -24,7 +26,7 @@ export function openTasks(state) {
 }
 
 export const HELP = [
-  'Co umiem (bez AI, z reguł):',
+  'Pisz do mnie normalnie – z mózgiem AI zrozumiem prawie wszystko. Szybkie skróty:',
   '• zadanie: kupić domenę',
   '• wydatek 45 zł obiad  (dopisz „biznes”, jeśli firmowy)',
   '• spotkanie jutro 14:30 call z dostawcą',
@@ -40,6 +42,7 @@ export const HELP = [
   '/przypomnienia – zaplanowane przypomnienia',
   '/notatki – ostatnie notatki',
   '/briefing – poranny briefing teraz',
+  '/pamiec – co Jarvis o Tobie wie',
   '/pomoc – ta lista',
 ].join('\n');
 
@@ -54,8 +57,8 @@ export function upcoming(state, now, { days = 0 } = {}) {
   const events = state.events.filter((e) => new Date(e.at) >= new Date(now.getTime() - 60 * 60 * 1000) && new Date(e.at) < end);
   const reminders = state.reminders.filter((r) => !r.sent && new Date(r.at) < end);
   return [
-    ...events.map((e) => ({ at: new Date(e.at), kind: 'event', label: e.text, text: `📅 ${e.text}` })),
-    ...reminders.map((r) => ({ at: new Date(r.at), kind: 'reminder', label: r.text, text: `⏰ ${r.text}` })),
+    ...events.map((e) => ({ id: e.id, at: new Date(e.at), kind: 'event', label: e.text, text: `📅 ${e.text}` })),
+    ...reminders.map((r) => ({ id: r.id, at: new Date(r.at), kind: 'reminder', label: r.text, text: `⏰ ${r.text}` })),
   ].sort((a, b) => a.at - b.at);
 }
 
@@ -128,13 +131,37 @@ export function eveningSummary(state, now = new Date()) {
 }
 
 /**
- * Obsługuje jedną wiadomość. Zwraca { reply, changed }.
+ * Obsługuje jedną wiadomość. Zwraca Promise<{ reply, changed }>.
+ * - komendy /… i proste polecenia z reguł („zadanie: …”, „wydatek 45 zł …”) → reguły (szybko, za darmo)
+ * - wszystko inne → mózg AI (jeśli jest klucz), inaczej podpowiedź z /pomoc
  * Komendę /start obsługuje bot (potrzebuje danych z Telegrama).
  */
-export function handle(text, store, now = new Date()) {
-  const s = store.state;
+export async function handle(text, store, now = new Date(), { useBrain = brainEnabled() } = {}) {
   const cmd = parse(text, now);
+  if (cmd.type === 'command') return handleRules(cmd, store, now);
 
+  const ruleHit = cmd.type !== 'unknown' && !cmd.error;
+  if (ruleHit || !useBrain) {
+    const result = handleRules(cmd, store, now);
+    logChat(store, 'user', text, now);
+    logChat(store, 'assistant', result.reply, now);
+    return result;
+  }
+
+  logChat(store, 'user', text, now);
+  let result;
+  try {
+    result = await think(store, now);
+  } catch (e) {
+    console.error('[brain]', e?.status ?? '', e?.message ?? e);
+    result = { reply: `${describeError(e)}\n\n${cmd.error || 'Proste polecenia nadal działają – wpisz /pomoc.'}` };
+  }
+  logChat(store, 'assistant', result.reply, now);
+  return result;
+}
+
+function handleRules(cmd, store, now) {
+  const s = store.state;
   if (cmd.error) return { reply: cmd.error };
 
   switch (cmd.type) {
@@ -167,7 +194,9 @@ export function handle(text, store, now = new Date()) {
       return runCommand(cmd, store, now);
     default:
       return {
-        reply: 'Na razie rozumiem tylko polecenia z listy (mózg AI dojdzie w fazie 3). Wpisz /pomoc.',
+        reply: brainEnabled()
+          ? 'Nie zrozumiałem. Wpisz /pomoc.'
+          : 'Bez mózgu AI rozumiem tylko polecenia z listy (dodaj ANTHROPIC_API_KEY w Renderze). Wpisz /pomoc.',
       };
   }
 }
@@ -206,6 +235,10 @@ function runCommand({ name, args }, store, now) {
     }
     case 'briefing':
       return { reply: briefing(s, now) };
+    case 'pamiec': {
+      const mem = s.memory || [];
+      return { reply: mem.length ? ['🧠 Co o Tobie wiem:', ...mem.map((m) => `• ${m.text}`)].join('\n') : 'Jeszcze nic o Tobie nie zapamiętałem. Opowiedz mi coś o sobie. 🙂' };
+    }
     case 'podsumowanie':
       return { reply: eveningSummary(s, now) };
     default:

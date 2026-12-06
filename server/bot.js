@@ -37,8 +37,10 @@ export function createBot(token, store, { ownerId = process.env.TELEGRAM_OWNER_I
       s().owner.chatId = ctx.chat.id;
       store.save();
     }
-    const { reply } = handle(ctx.message.text, store);
-    await ctx.reply(reply);
+    await ctx.replyWithChatAction('typing').catch(() => {});
+    const { reply } = await handle(ctx.message.text, store);
+    // Telegram przyjmuje max 4096 znaków w wiadomości
+    for (let i = 0; i < reply.length; i += 4000) await ctx.reply(reply.slice(i, i + 4000));
   });
 
   bot.on(['message:voice', 'message:audio'], (ctx) =>
@@ -64,6 +66,7 @@ export function createBot(token, store, { ownerId = process.env.TELEGRAM_OWNER_I
       { command: 'przypomnienia', description: 'Zaplanowane przypomnienia' },
       { command: 'notatki', description: 'Ostatnie notatki' },
       { command: 'briefing', description: 'Poranny briefing teraz' },
+      { command: 'pamiec', description: 'Co Jarvis o Tobie wie' },
       { command: 'pomoc', description: 'Co umiem' },
     ]).catch((e) => console.error('[bot] setMyCommands:', e.message));
 

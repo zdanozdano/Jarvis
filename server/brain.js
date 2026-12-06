@@ -1,0 +1,268 @@
+// Mózg Jarvisa: Claude API + narzędzia + pamięć długotrwała.
+// Jarvis sam decyduje, których narzędzi użyć (dodać zadanie, zapamiętać fakt, sprawdzić plan…).
+// Bez ANTHROPIC_API_KEY mózg jest wyłączony, a Jarvis działa na regułach z parsera.
+
+import Anthropic from '@anthropic-ai/sdk';
+import * as A from './actions.js';
+import { openTasks, upcoming, moneyStats, fmtWhen, money } from './jarvis.js';
+
+const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
+const EFFORT = process.env.ANTHROPIC_EFFORT || 'low';
+const MAX_STEPS = 8;
+const HISTORY = 16; // tyle ostatnich wiadomości trafia do kontekstu
+
+export const brainEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY);
+
+let client = null;
+const getClient = () => (client ||= new Anthropic());
+/** Tylko do testów: podmiana klienta API. */
+export const _setClient = (c) => (client = c);
+
+// Stała część instrukcji (cache'owana razem z listą narzędzi).
+const PERSONA = `Jesteś Jarvis – osobisty asystent swojego szefa. Działasz 24/7 na serwerze, rozmawiasz przez Telegram i panel WWW.
+
+Styl:
+- Piszesz po polsku, krótko i konkretnie, jak lojalny, bystry asystent. Zwracasz się do szefa per „szefie” albo po imieniu, jeśli je znasz.
+- Odpowiedzi to zwykły tekst do komunikatora: bez nagłówków Markdown i tabel; możesz używać krótkich list i pojedynczych emoji.
+- Gdy coś zrobiłeś narzędziem, potwierdź to jednym zdaniem (co i na kiedy). Nie opisuj, jakich narzędzi użyłeś.
+
+Działanie:
+- Jeśli prośba dotyczy zadań, kalendarza, przypomnień, wydatków albo notatek – użyj narzędzi, zamiast tylko odpowiadać tekstem.
+- Daty i godziny podawaj narzędziom w czasie lokalnym (Europa/Warszawa) w formacie RRRR-MM-DDTGG:MM. Licz je względem bieżącej daty z sekcji „Teraz”.
+- Gdy brakuje kluczowej informacji (np. godziny spotkania), dopytaj jednym krótkim pytaniem.
+- Pamięć: kiedy szef zdradzi coś trwałego o sobie, swoich ludziach, firmach, projektach, celach albo preferencjach – zapisz to narzędziem remember (jedno zwięzłe zdanie na fakt). Nie zapisuj rzeczy jednorazowych (to są zadania/przypomnienia). Gdy fakt się zmieni, usuń stary (forget) i zapisz nowy.
+- Korzystaj z sekcji „Pamięć”, żeby odpowiadać jak ktoś, kto zna szefa od dawna.
+- Płatności, wysyłanie wiadomości do innych ludzi i inne nieodwracalne działania: nie masz do nich narzędzi – powiedz, co trzeba zrobić.
+- Nie zmyślaj danych, których nie masz; sprawdź je narzędziem.`;
+
+const obj = (properties, required = Object.keys(properties)) => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+});
+const str = (description) => ({ type: 'string', description });
+const int = (description) => ({ type: 'integer', description });
+
+export const TOOLS = [
+  { name: 'add_task', description: 'Dodaje zadanie do listy szefa.', input_schema: obj({ text: str('Treść zadania') }) },
+  { name: 'list_tasks', description: 'Zwraca otwarte zadania z ich id.', input_schema: obj({}) },
+  { name: 'complete_task', description: 'Oznacza zadanie jako zrobione.', input_schema: obj({ task_id: int('id zadania z list_tasks') }) },
+  {
+    name: 'add_event',
+    description: 'Dodaje spotkanie/wydarzenie do kalendarza. Jarvis sam przypomni 15 min wcześniej.',
+    input_schema: obj({ text: str('Opis, np. „call z dostawcą”'), datetime: str('Czas lokalny RRRR-MM-DDTGG:MM') }),
+  },
+  {
+    name: 'add_reminder',
+    description: 'Ustawia przypomnienie – Jarvis wyśle wiadomość o podanej godzinie.',
+    input_schema: obj({ text: str('O czym przypomnieć'), datetime: str('Czas lokalny RRRR-MM-DDTGG:MM') }),
+  },
+  { name: 'list_upcoming', description: 'Spotkania i przypomnienia na najbliższe dni (z id).', input_schema: obj({ days: int('Ile dni do przodu (0 = tylko dziś)') }) },
+  {
+    name: 'add_expense',
+    description: 'Zapisuje wydatek.',
+    input_schema: obj(
+      {
+        amount: { type: 'number', description: 'Kwota w zł' },
+        description: str('Na co'),
+        category: { type: 'string', enum: ['jedzenie', 'transport', 'rachunki', 'rozrywka', 'zdrowie', 'dom', 'ubrania', 'inne'] },
+        business: { type: 'boolean', description: 'Czy wydatek firmowy' },
+      },
+      ['amount', 'description'],
+    ),
+  },
+  { name: 'expenses_summary', description: 'Suma wydatków z tygodnia i miesiąca, z podziałem na kategorie.', input_schema: obj({}) },
+  { name: 'add_note', description: 'Zapisuje notatkę (pomysł, informację do późniejszego wglądu).', input_schema: obj({ text: str('Treść notatki') }) },
+  { name: 'search_notes', description: 'Szuka w notatkach po słowie (puste = ostatnie notatki).', input_schema: obj({ query: str('Szukane słowo') }) },
+  { name: 'delete_item', description: 'Usuwa zadanie, spotkanie, przypomnienie, notatkę lub wydatek po id.', input_schema: obj({ id: int('id pozycji') }) },
+  { name: 'remember', description: 'Zapisuje trwały fakt o szefie w pamięci długotrwałej.', input_schema: obj({ fact: str('Jedno zwięzłe zdanie') }) },
+  { name: 'forget', description: 'Usuwa nieaktualny fakt z pamięci.', input_schema: obj({ memory_id: int('id faktu z sekcji Pamięć') }) },
+  {
+    name: 'update_settings',
+    description: 'Zmienia ustawienia: godziny porannego briefingu i wieczornego podsumowania, włączenie/wyłączenie.',
+    input_schema: obj(
+      {
+        briefingTime: str('GG:MM'),
+        summaryTime: str('GG:MM'),
+        briefingEnabled: { type: 'boolean' },
+        summaryEnabled: { type: 'boolean' },
+      },
+      [],
+    ),
+  },
+];
+
+function parseLocal(datetime) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(datetime));
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Wykonuje narzędzie. Zwraca tekst wyniku (dla modelu). Błędy rzuca jako Error z czytelnym opisem. */
+export function runTool(name, input, store, now = new Date()) {
+  const s = store.state;
+  switch (name) {
+    case 'add_task': {
+      const t = A.addTask(store, input.text, now);
+      return `Dodano zadanie id=${t.id}.`;
+    }
+    case 'list_tasks': {
+      const open = openTasks(s);
+      return open.length ? open.map((t) => `id=${t.id}: ${t.text}`).join('\n') : 'Brak otwartych zadań.';
+    }
+    case 'complete_task': {
+      const t = A.completeTask(store, input.task_id, now);
+      if (!t) throw new Error(`Nie ma otwartego zadania o id=${input.task_id}.`);
+      return `Zrobione: ${t.text}`;
+    }
+    case 'add_event':
+    case 'add_reminder': {
+      const at = parseLocal(input.datetime);
+      if (!at) throw new Error('Zły format daty – użyj RRRR-MM-DDTGG:MM.');
+      if (name === 'add_reminder' && at <= now) throw new Error('Ta godzina już minęła.');
+      const item = name === 'add_event' ? A.addEvent(store, input.text, at) : A.addReminder(store, input.text, at);
+      return `Zapisano id=${item.id} na ${fmtWhen(at, now)}.`;
+    }
+    case 'list_upcoming': {
+      const days = Math.max(0, Math.min(31, Number(input.days) || 0));
+      const items = upcoming(s, now, { days });
+      if (!items.length) return 'Nic zaplanowanego.';
+      return items.map((i) => `${fmtWhen(i.at, now)} – ${i.kind === 'event' ? 'spotkanie' : 'przypomnienie'}: ${i.label} (id=${i.id})`).join('\n');
+    }
+    case 'add_expense': {
+      const e = A.addExpense(store, { amount: input.amount, desc: input.description, category: input.category, business: input.business }, now);
+      return `Zapisano wydatek id=${e.id}: ${money(e.amount)} (${e.category}).`;
+    }
+    case 'expenses_summary': {
+      const m = moneyStats(s, now);
+      return [`Tydzień: ${money(m.week)}`, `Miesiąc: ${money(m.month)}`, ...m.byCategory.map((c) => `${c.category}: ${money(c.amount)}`)].join('\n');
+    }
+    case 'add_note': {
+      const n = A.addNote(store, input.text, now);
+      return `Zapisano notatkę id=${n.id}.`;
+    }
+    case 'search_notes': {
+      const q = String(input.query || '').toLowerCase();
+      const found = s.notes.filter((n) => !q || n.text.toLowerCase().includes(q)).slice(-15).reverse();
+      return found.length ? found.map((n) => `id=${n.id} (${n.at.slice(0, 10)}): ${n.text}`).join('\n') : 'Nic nie znaleziono.';
+    }
+    case 'delete_item': {
+      const r = A.deleteItem(store, input.id);
+      if (!r) throw new Error(`Nie ma pozycji o id=${input.id}.`);
+      return `Usunięto (${r.kind}): ${r.item.text || r.item.desc}`;
+    }
+    case 'remember': {
+      const m = A.remember(store, input.fact, now);
+      return `Zapamiętane (id=${m.id}).`;
+    }
+    case 'forget': {
+      const m = A.forget(store, input.memory_id);
+      if (!m) throw new Error(`Nie ma faktu o id=${input.memory_id}.`);
+      return `Zapomniane: ${m.text}`;
+    }
+    case 'update_settings': {
+      const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+      for (const k of ['briefingTime', 'summaryTime']) {
+        if (input[k] !== undefined && !time.test(input[k])) throw new Error(`${k} musi mieć format GG:MM.`);
+      }
+      for (const k of ['briefingTime', 'summaryTime', 'briefingEnabled', 'summaryEnabled']) {
+        if (input[k] !== undefined) s.settings[k] = input[k];
+      }
+      store.save();
+      return `Ustawienia: ${JSON.stringify(s.settings)}`;
+    }
+    default:
+      throw new Error(`Nieznane narzędzie ${name}.`);
+  }
+}
+
+const DAYS = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
+const pad = (n) => String(n).padStart(2, '0');
+
+/** Zmienna część instrukcji: data, pamięć, stan. Idzie po części cache'owanej. */
+function contextBlock(state, now) {
+  const today = `${DAYS[now.getDay()]}, ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const memory = (state.memory || []).map((m) => `- [id=${m.id}] ${m.text}`).join('\n') || '(pusto – jeszcze nic o szefie nie wiesz)';
+  const items = upcoming(state, now, { days: 1 });
+  return [
+    `# Teraz\n${today} (Europa/Warszawa)`,
+    `# Szef\n${state.owner?.name ? `Imię z Telegrama: ${state.owner.name}` : 'Imię nieznane.'}`,
+    `# Pamięć\n${memory}`,
+    `# Skrót stanu\nOtwarte zadania: ${openTasks(state).length}. Dziś/jutro w kalendarzu: ${items.length ? items.map((i) => `${fmtWhen(i.at, now)} ${i.label}`).join('; ') : 'nic'}.`,
+  ].join('\n\n');
+}
+
+function historyMessages(state) {
+  const hist = (state.chat || []).slice(-HISTORY);
+  // Pierwsza wiadomość musi być od użytkownika
+  while (hist.length && hist[0].role !== 'user') hist.shift();
+  return hist.map((m) => ({ role: m.role, content: m.text }));
+}
+
+/**
+ * Rozmowa z mózgiem. Zwraca { reply, changed }.
+ * Historia jest już zapisana w store (ostatnia wiadomość szefa również).
+ */
+export async function think(store, now = new Date()) {
+  const api = getClient();
+  const messages = historyMessages(store.state);
+  const system = [
+    { type: 'text', text: PERSONA, cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: contextBlock(store.state, now) },
+  ];
+  let changed = false;
+
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const response = await api.beta.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: EFFORT },
+      system,
+      tools: TOOLS,
+      messages,
+    });
+
+    if (response.stop_reason === 'refusal') {
+      return { reply: 'Z tym nie mogę pomóc, szefie.', changed };
+    }
+
+    const text = response.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+    const calls = response.content.filter((b) => b.type === 'tool_use');
+
+    if (response.stop_reason === 'pause_turn') {
+      messages.push({ role: 'assistant', content: response.content });
+      continue;
+    }
+    if (response.stop_reason !== 'tool_use' || !calls.length) {
+      if (response.stop_reason === 'max_tokens' && !text) return { reply: 'Odpowiedź wyszła za długa – zapytaj węziej.', changed };
+      return { reply: text || 'Gotowe.', changed };
+    }
+
+    messages.push({ role: 'assistant', content: response.content });
+    const results = calls.map((call) => {
+      try {
+        const out = runTool(call.name, call.input || {}, store, now);
+        if (!/^(list_|search_|expenses_summary)/.test(call.name)) changed = true;
+        return { type: 'tool_result', tool_use_id: call.id, content: out };
+      } catch (e) {
+        return { type: 'tool_result', tool_use_id: call.id, content: e.message, is_error: true };
+      }
+    });
+    messages.push({ role: 'user', content: results });
+  }
+  return { reply: 'Zrobiłem, co mogłem – sprawdź /dzis.', changed };
+}
+
+/** Czytelny opis błędu API dla szefa. */
+export function describeError(e) {
+  if (e instanceof Anthropic.AuthenticationError) return 'Klucz Claude API nie działa (sprawdź ANTHROPIC_API_KEY w Renderze).';
+  if (e instanceof Anthropic.PermissionDeniedError) return 'Klucz Claude API nie ma dostępu do tego modelu.';
+  if (e instanceof Anthropic.RateLimitError) return 'Za dużo zapytań do Claude naraz – spróbuj za chwilę.';
+  if (e instanceof Anthropic.BadRequestError && /credit|balance|billing/i.test(e.message)) return 'Skończyły się środki na koncie Claude API – doładuj na platform.claude.com.';
+  if (e instanceof Anthropic.APIError) return `Mózg AI chwilowo nie odpowiada (${e.status ?? 'błąd sieci'}).`;
+  return 'Mózg AI chwilowo nie odpowiada.';
+}
