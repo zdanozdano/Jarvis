@@ -1,0 +1,34 @@
+{%- comment -%}
+  Cena produktu / wariantu.
+  Dyrektywa Omnibus (art. 6a ustawy o informowaniu o cenach towarów i usług):
+  przy obniżce trzeba pokazać najniższą cenę z 30 dni przed obniżką.
+  Shopify nie liczy jej sam – wpisz ją w metapolu wariantu lub produktu
+  `custom.omnibus_lowest_price` (typ: liczba dziesiętna lub tekst, np. "320,00 zł").
+  Parametry: product, variant (opcjonalnie), class
+{%- endcomment -%}
+{%- liquid
+  assign target = variant | default: product.selected_or_first_available_variant
+  assign price = target.price
+  assign compare = target.compare_at_price
+  assign on_sale = false
+  if compare > price
+    assign on_sale = true
+  endif
+  assign omnibus = target.metafields.custom.omnibus_lowest_price | default: product.metafields.custom.omnibus_lowest_price
+-%}
+<div class="price{% if on_sale %} price--sale{% endif %} {{ class }}" data-price>
+  {%- if product.price_varies and variant == blank -%}
+    <span class="price__current">{{ 'products.from' | t }} {{ product.price_min | money }}</span>
+  {%- else -%}
+    <span class="visually-hidden">{{ 'products.price' | t }}</span>
+    <span class="price__current">{{ price | money }}</span>
+  {%- endif -%}
+  <span class="visually-hidden">{{ 'products.regular_price' | t }}</span>
+  <s {% unless on_sale %}hidden{% endunless %}>{% if on_sale %}{{ compare | money }}{% endif %}</s>
+  {%- if on_sale and omnibus != blank -%}
+    <span class="price__omnibus">{{ 'products.omnibus' | t }}: {% if omnibus.type == 'number_decimal' %}{{ omnibus.value | times: 100 | money }}{% else %}{{ omnibus }}{% endif %}</span>
+  {%- endif -%}
+  {%- if target.unit_price_measurement -%}
+    <span class="price__unit">{{ target.unit_price | money }}/{% if target.unit_price_measurement.reference_value != 1 %}{{ target.unit_price_measurement.reference_value }}{% endif %}{{ target.unit_price_measurement.reference_unit }}</span>
+  {%- endif -%}
+</div>

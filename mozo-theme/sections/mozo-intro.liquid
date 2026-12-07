@@ -1,0 +1,49 @@
+{%- comment -%}
+  Intro "wejście do sklepu" – scena WebGL (mozo-intro.js) albo własne wideo (np. render 3D).
+  Kiedy się pokazuje: Ustawienia motywu → Intro.
+{%- endcomment -%}
+<div id="MozoIntro" class="mozo-intro" role="dialog" aria-modal="true" aria-label="{{ section.settings.aria_label | escape }}">
+  {%- if section.settings.video != blank -%}
+    {{ section.settings.video | video_tag: autoplay: true, muted: true, loop: true, playsinline: true, controls: false, preload: 'auto', class: 'mozo-intro__video', image_size: '1920x' }}
+  {%- else -%}
+    <canvas class="mozo-intro__gl" aria-hidden="true"></canvas>
+  {%- endif -%}
+
+  <div class="mozo-intro__stage">
+    <div class="mozo-intro__mark">
+      {%- if section.settings.logo != blank -%}
+        {{ section.settings.logo | image_url: width: 600 | image_tag: alt: shop.name, loading: 'eager' }}
+      {%- else -%}
+        {% render 'mozo-mark', sheen: true, title: shop.name %}
+      {%- endif -%}
+    </div>
+    {%- if section.settings.wordmark != blank -%}
+      <p class="mozo-intro__word">{{ section.settings.wordmark | escape }}</p>
+    {%- endif -%}
+    {%- if section.settings.verse != blank -%}
+      <p class="mozo-intro__verse"><em>{{ section.settings.verse | escape }}</em>{% if section.settings.verse_source != blank %}<span>{{ section.settings.verse_source | escape }}</span>{% endif %}</p>
+    {%- endif -%}
+    <button type="button" class="mozo-intro__enter" data-intro-enter>
+      <span class="pulse" aria-hidden="true"></span>{{ section.settings.enter_label | escape }}
+    </button>
+  </div>
+
+  <button type="button" class="mozo-intro__skip" data-intro-skip>{{ 'intro.skip' | t }}</button>
+  <p class="mozo-intro__hint" aria-hidden="true">{{ 'intro.hint' | t }}</p>
+</div>
+
+{% schema %}
+{
+  "name": "Intro / wejście",
+  "settings": [
+    { "type": "paragraph", "content": "Kiedy intro się wyświetla ustawisz w: Ustawienia motywu → Intro." },
+    { "type": "text", "id": "wordmark", "label": "Napis pod logo", "default": "MOZO STORE" },
+    { "type": "text", "id": "verse", "label": "Cytat", "default": "When the time is right, I the Lord will make it happen." },
+    { "type": "text", "id": "verse_source", "label": "Źródło cytatu", "default": "Isaiah 60:22" },
+    { "type": "text", "id": "enter_label", "label": "Przycisk", "default": "ENTER" },
+    { "type": "text", "id": "aria_label", "label": "Opis dla czytników ekranu", "default": "Wejście do sklepu MOZO STORE" },
+    { "type": "image_picker", "id": "logo", "label": "Własne logo (opcjonalnie)", "info": "Puste = wbudowany znak MN. Najlepiej białe PNG/SVG na przezroczystym tle." },
+    { "type": "video", "id": "video", "label": "Wideo zamiast animacji WebGL (opcjonalnie)", "info": "Np. render 3D wejścia do sklepu. Krótkie (5–10 s), bez dźwięku, MP4, do ~8 MB." }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,34 @@
+{%- comment -%} Atuty sklepu. Wpisuj tylko to, co faktycznie oferujesz. {%- endcomment -%}
+<section class="usp" style="--n: {{ section.blocks.size | at_least: 1 }}" aria-label="{{ 'home.usp' | t }}">
+  {%- for block in section.blocks -%}
+    <div class="usp__item" {{ block.shopify_attributes }}>
+      {% render 'icon', name: block.settings.icon %}
+      <div>
+        <h3>{{ block.settings.title | escape }}</h3>
+        <p>{{ block.settings.text | escape }}</p>
+      </div>
+    </div>
+  {%- endfor -%}
+</section>
+{% schema %}
+{
+  "name": "Atuty sklepu",
+  "max_blocks": 4,
+  "blocks": [
+    {
+      "type": "item",
+      "name": "Atut",
+      "settings": [
+        { "type": "select", "id": "icon", "label": "Ikona", "default": "shipping", "options": [
+          { "value": "shipping", "label": "Wysyłka" }, { "value": "returns", "label": "Zwroty" },
+          { "value": "lock", "label": "Bezpieczeństwo" }, { "value": "support", "label": "Pomoc" },
+          { "value": "star", "label": "Gwiazdka" }, { "value": "bolt", "label": "Błyskawica" }, { "value": "ruler", "label": "Rozmiary" }
+        ] },
+        { "type": "text", "id": "title", "label": "Tytuł", "default": "Wysyłka" },
+        { "type": "text", "id": "text", "label": "Tekst", "default": "" }
+      ]
+    }
+  ],
+  "presets": [{ "name": "Atuty sklepu" }]
+}
+{% endschema %}

@@ -1,0 +1,28 @@
+<div class="auth">
+  <h1>{{ 'customer.login.title' | t }}</h1>
+  {%- form 'customer_login', novalidate: 'novalidate' -%}
+    {%- if form.errors -%}<div class="form-msg form-msg--error" role="alert">{{ form.errors | default_errors }}</div>{%- endif -%}
+    <div class="field"><label for="LoginEmail">{{ 'customer.email' | t }}</label><input id="LoginEmail" class="input" type="email" name="customer[email]" autocomplete="email" required></div>
+    <div class="field"><label for="LoginPassword">{{ 'customer.password' | t }}</label><input id="LoginPassword" class="input" type="password" name="customer[password]" autocomplete="current-password" required></div>
+    <p><a href="#recover" class="muted">{{ 'customer.login.forgot' | t }}</a></p>
+    <button class="btn btn--block" type="submit">{{ 'customer.login.submit' | t }}</button>
+  {%- endform -%}
+  <p class="auth__alt">{{ 'customer.login.no_account' | t }} <a href="{{ routes.account_register_url }}">{{ 'customer.register.title' | t }}</a></p>
+
+  <div id="recover" style="margin-top:48px;padding-top:32px;border-top:1px solid var(--line)">
+    <h2 style="font-size:20px">{{ 'customer.recover.title' | t }}</h2>
+    {%- form 'recover_customer_password' -%}
+      {%- if form.posted_successfully? -%}<p class="form-msg form-msg--ok" role="status">{{ 'customer.recover.success' | t }}</p>{%- endif -%}
+      {%- if form.errors -%}<div class="form-msg form-msg--error">{{ form.errors | default_errors }}</div>{%- endif -%}
+      <div class="field"><label for="RecoverEmail">{{ 'customer.email' | t }}</label><input id="RecoverEmail" class="input" type="email" name="email" autocomplete="email" required></div>
+      <button class="btn btn--ghost btn--block" type="submit">{{ 'customer.recover.submit' | t }}</button>
+    {%- endform -%}
+  </div>
+
+  {%- if shop.checkout.guest_login -%}
+    <div style="margin-top:40px">
+      <h2 style="font-size:20px">{{ 'customer.login.guest' | t }}</h2>
+      {%- form 'guest_login' -%}<button class="btn btn--ghost btn--block" type="submit">{{ 'customer.login.guest_submit' | t }}</button>{%- endform -%}
+    </div>
+  {%- endif -%}
+</div>

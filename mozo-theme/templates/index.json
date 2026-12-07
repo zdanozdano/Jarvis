@@ -1,0 +1,22 @@
+{
+  "sections": {
+    "hero": { "type": "hero", "settings": {} },
+    "marquee": { "type": "marquee", "settings": {} },
+    "featured": { "type": "featured-collection", "settings": {} },
+    "lookbook": { "type": "image-with-text", "settings": {} },
+    "drop": { "type": "drop-countdown", "settings": {} },
+    "usp": {
+      "type": "usp",
+      "blocks": {
+        "u1": { "type": "item", "settings": { "icon": "shipping", "title": "Wysyłka 1–3 dni", "text": "Nadajemy w 1–3 dni robocze od zaksięgowania płatności." } },
+        "u2": { "type": "item", "settings": { "icon": "returns", "title": "14 dni na zwrot", "text": "Możesz odstąpić od umowy bez podania przyczyny." } },
+        "u3": { "type": "item", "settings": { "icon": "lock", "title": "Bezpieczne płatności", "text": "BLIK, karty, Apple Pay, Google Pay – szyfrowana kasa Shopify." } },
+        "u4": { "type": "item", "settings": { "icon": "support", "title": "Kontakt", "text": "Odpisujemy na maila i na Instagramie." } }
+      },
+      "block_order": ["u1", "u2", "u3", "u4"],
+      "settings": {}
+    },
+    "newsletter": { "type": "newsletter", "settings": {} }
+  },
+  "order": ["hero", "marquee", "featured", "lookbook", "drop", "usp", "newsletter"]
+}

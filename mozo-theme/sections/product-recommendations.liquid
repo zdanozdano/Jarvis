@@ -1,0 +1,25 @@
+{%- comment -%} Cross-selling: oficjalne rekomendacje Shopify (/recommendations/products), ładowane leniwie. {%- endcomment -%}
+<section class="section" aria-labelledby="Rec-{{ section.id }}">
+  <div class="page-width">
+    <div data-recommendations data-url="{{ routes.product_recommendations_url }}?section_id={{ section.id }}&product_id={{ product.id }}&limit={{ section.settings.limit }}&intent={{ section.settings.intent }}">
+      {%- if recommendations.performed and recommendations.products_count > 0 -%}
+        <div class="section-head"><h2 id="Rec-{{ section.id }}">{{ section.settings.heading | escape }}</h2></div>
+        <ul class="product-grid">
+          {%- for product in recommendations.products -%}{% render 'product-card', product: product %}{%- endfor -%}
+        </ul>
+      {%- endif -%}
+    </div>
+  </div>
+</section>
+{% schema %}
+{
+  "name": "Polecane produkty",
+  "settings": [
+    { "type": "text", "id": "heading", "label": "Nagłówek", "default": "Dobierz do zestawu" },
+    { "type": "range", "id": "limit", "label": "Liczba", "min": 2, "max": 8, "step": 1, "default": 4 },
+    { "type": "select", "id": "intent", "label": "Typ", "default": "related", "options": [
+      { "value": "related", "label": "Podobne" }, { "value": "complementary", "label": "Uzupełniające (Search & Discovery)" }
+    ] }
+  ]
+}
+{% endschema %}

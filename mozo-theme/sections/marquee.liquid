@@ -1,0 +1,19 @@
+{%- assign words = section.settings.words | split: ',' -%}
+<div class="marquee-band" aria-label="{{ section.settings.words | escape }}" role="note">
+  <div class="marquee-band__track" aria-hidden="true">
+    {%- for i in (1..4) -%}
+      {%- for w in words -%}
+        <span class="marquee-band__item">{{ w | strip | escape }}{% render 'mozo-mark' %}</span>
+      {%- endfor -%}
+    {%- endfor -%}
+  </div>
+</div>
+{% schema %}
+{
+  "name": "Pasek z hasłami",
+  "settings": [
+    { "type": "text", "id": "words", "label": "Hasła (po przecinku)", "default": "New drop, Limited pieces, When the time is right, Isaiah 60:22" }
+  ],
+  "presets": [{ "name": "Pasek z hasłami" }]
+}
+{% endschema %}

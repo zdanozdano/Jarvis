@@ -1,0 +1,98 @@
+{%- assign menu = linklists[section.settings.menu] -%}
+<header class="site-header">
+  <div class="page-width site-header__inner">
+    <div class="site-header__left">
+      <button type="button" class="icon-btn site-header__menu-btn" data-open-drawer="MenuDrawer" aria-controls="MenuDrawer" aria-expanded="false">
+        {% render 'icon', name: 'menu' %}<span class="visually-hidden">{{ 'general.menu' | t }}</span>
+      </button>
+    </div>
+
+    {%- if request.page_type == 'index' -%}<h1 class="visually-hidden">{{ shop.name }}</h1>{%- endif -%}
+    <a class="site-header__logo" href="{{ routes.root_url }}" aria-label="{{ shop.name | escape }} – {{ 'general.home' | t }}">
+      {%- if settings.logo != blank -%}
+        {{ settings.logo | image_url: width: 240 | image_tag: alt: shop.name, loading: 'eager', widths: '120, 240' }}
+      {%- else -%}
+        {% render 'mozo-mark', title: shop.name %}
+      {%- endif -%}
+      {%- if section.settings.show_wordmark -%}<span class="site-header__wordmark">{{ section.settings.wordmark | default: shop.name | escape }}</span>{%- endif -%}
+    </a>
+
+    <nav class="site-nav" aria-label="{{ 'general.main_navigation' | t }}">
+      <ul>
+        {%- for link in menu.links -%}
+          <li><a href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}>{{ link.title | escape }}</a></li>
+        {%- endfor -%}
+      </ul>
+    </nav>
+
+    <div class="header-icons">
+      <button type="button" class="icon-btn" data-open-drawer="SearchModal" aria-controls="SearchModal" aria-expanded="false">
+        {% render 'icon', name: 'search' %}<span class="visually-hidden">{{ 'general.search' | t }}</span>
+      </button>
+      {%- if shop.customer_accounts_enabled -%}
+        <a class="icon-btn header-account" href="{% if customer %}{{ routes.account_url }}{% else %}{{ routes.account_login_url }}{% endif %}">
+          {% render 'icon', name: 'person' %}<span class="visually-hidden">{% if customer %}{{ 'customer.account.title' | t }}{% else %}{{ 'customer.login.title' | t }}{% endif %}</span>
+        </a>
+      {%- endif -%}
+      <a class="icon-btn" href="{{ routes.cart_url }}" data-open-drawer="CartDrawer" aria-controls="CartDrawer" aria-expanded="false">
+        {% render 'icon', name: 'bag' %}
+        <span class="visually-hidden">{{ 'cart.title' | t }}</span>
+        <span class="cart-count" data-cart-count {% if cart.item_count == 0 %}hidden{% endif %}>{{ cart.item_count }}</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<div id="MenuDrawer" class="drawer drawer--left" aria-hidden="true">
+  <div class="drawer__overlay" data-close-drawer></div>
+  <div class="drawer__panel" role="dialog" aria-modal="true" aria-label="{{ 'general.menu' | t }}">
+    <div class="drawer__head">
+      <p class="drawer__title">{{ 'general.menu' | t }}</p>
+      <button type="button" class="icon-btn" data-close-drawer>{% render 'icon', name: 'close' %}<span class="visually-hidden">{{ 'general.close' | t }}</span></button>
+    </div>
+    <div class="drawer__body mobile-nav">
+      <ul>
+        {%- for link in menu.links -%}
+          <li>
+            <a href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}>{{ link.title | escape }}{% render 'icon', name: 'arrow', class: 'icon--sm' %}</a>
+            {%- if link.links.size > 0 -%}
+              <ul class="sub">
+                {%- for child in link.links -%}<li><a href="{{ child.url }}">{{ child.title | escape }}</a></li>{%- endfor -%}
+              </ul>
+            {%- endif -%}
+          </li>
+        {%- endfor -%}
+      </ul>
+    </div>
+    <div class="drawer__foot">
+      {%- if shop.customer_accounts_enabled -%}
+        <a class="btn btn--ghost btn--block" href="{% if customer %}{{ routes.account_url }}{% else %}{{ routes.account_login_url }}{% endif %}">{% render 'icon', name: 'person', class: 'icon--sm' %}{% if customer %}{{ 'customer.account.title' | t }}{% else %}{{ 'customer.login.title' | t }}{% endif %}</a>
+      {%- endif -%}
+    </div>
+  </div>
+</div>
+
+<div id="SearchModal" class="drawer search-modal" aria-hidden="true">
+  <div class="drawer__overlay" data-close-drawer></div>
+  <div class="drawer__panel" role="dialog" aria-modal="true" aria-label="{{ 'general.search' | t }}">
+    <form action="{{ routes.search_url }}" method="get" role="search">
+      <label class="visually-hidden" for="SearchInput">{{ 'general.search' | t }}</label>
+      <input id="SearchInput" class="input" type="search" name="q" placeholder="{{ 'general.search_placeholder' | t }}" autocomplete="off" data-predictive-input>
+      <input type="hidden" name="options[prefix]" value="last">
+      <button class="icon-btn" type="submit">{% render 'icon', name: 'search' %}<span class="visually-hidden">{{ 'general.search' | t }}</span></button>
+      <button class="icon-btn" type="button" data-close-drawer>{% render 'icon', name: 'close' %}<span class="visually-hidden">{{ 'general.close' | t }}</span></button>
+    </form>
+    <div id="PredictiveResults" class="predictive" aria-live="polite"></div>
+  </div>
+</div>
+
+{% schema %}
+{
+  "name": "Nagłówek",
+  "settings": [
+    { "type": "link_list", "id": "menu", "label": "Menu", "default": "main-menu" },
+    { "type": "checkbox", "id": "show_wordmark", "label": "Pokaż napis obok logo", "default": true },
+    { "type": "text", "id": "wordmark", "label": "Napis", "default": "MOZO STORE" }
+  ]
+}
+{% endschema %}

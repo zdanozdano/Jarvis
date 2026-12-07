@@ -1,0 +1,21 @@
+<article class="page-narrow" style="padding-bottom:80px">
+  <div class="page-hero">
+    <span class="eyebrow">{{ article.published_at | date: format: 'date' }}</span>
+    <h1>{{ article.title | escape }}</h1>
+  </div>
+  {%- if article.image -%}{{ article.image | image_url: width: 1600 | image_tag: loading: 'eager', widths: '600, 900, 1200, 1600', sizes: '(min-width: 820px) 820px, 100vw', style: 'margin-bottom:32px' }}{%- endif -%}
+  <div class="rte">{{ article.content }}</div>
+</article>
+<script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": {{ article.title | json }},
+    "datePublished": {{ article.published_at | date: '%Y-%m-%dT%H:%M:%SZ' | json }},
+    "author": { "@type": "Organization", "name": {{ shop.name | json }} }
+    {%- if article.image -%},"image": {{ article.image | image_url: width: 1200 | prepend: 'https:' | json }}{%- endif -%}
+  }
+</script>
+{% schema %}
+{ "name": "Artykuł", "settings": [] }
+{% endschema %}

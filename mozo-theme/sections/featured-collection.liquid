@@ -1,0 +1,43 @@
+{%- liquid
+  assign coll = section.settings.collection
+  if coll == blank
+    assign coll = collections.all
+  endif
+-%}
+<section class="section" aria-labelledby="FC-{{ section.id }}">
+  <div class="page-width">
+    <div class="section-head reveal">
+      <div>
+        {%- if section.settings.eyebrow != blank -%}<span class="eyebrow">{{ section.settings.eyebrow | escape }}</span>{%- endif -%}
+        <h2 id="FC-{{ section.id }}">{{ section.settings.heading | escape }}</h2>
+      </div>
+      <a class="link-arrow" href="{{ coll.url | default: routes.all_products_collection_url }}">{{ 'general.view_all' | t }} {% render 'icon', name: 'arrow', class: 'icon--sm' %}</a>
+    </div>
+    {%- if coll.products.size > 0 -%}
+      <ul class="product-grid" style="--cols: {{ section.settings.columns }}">
+        {%- for product in coll.products limit: section.settings.limit -%}
+          {% render 'product-card', product: product, eager: false %}
+        {%- endfor -%}
+      </ul>
+    {%- else -%}
+      <ul class="product-grid" style="--cols: {{ section.settings.columns }}">
+        {%- for i in (1..section.settings.columns) -%}
+          <li><div class="card"><div class="card__media">{{ 'product-apparel-2' | placeholder_svg_tag }}</div><div class="card__info"><p class="card__title">{{ 'home.placeholder_product' | t }}</p></div></div></li>
+        {%- endfor -%}
+      </ul>
+    {%- endif -%}
+  </div>
+</section>
+{% schema %}
+{
+  "name": "Wybrane produkty",
+  "settings": [
+    { "type": "text", "id": "eyebrow", "label": "Nadtytuł", "default": "Drop 02" },
+    { "type": "text", "id": "heading", "label": "Nagłówek", "default": "Nowa kolekcja" },
+    { "type": "collection", "id": "collection", "label": "Kolekcja", "info": "Puste = wszystkie produkty." },
+    { "type": "range", "id": "limit", "label": "Liczba produktów", "min": 2, "max": 12, "step": 1, "default": 8 },
+    { "type": "range", "id": "columns", "label": "Kolumny (komputer)", "min": 2, "max": 4, "step": 1, "default": 4 }
+  ],
+  "presets": [{ "name": "Wybrane produkty" }]
+}
+{% endschema %}

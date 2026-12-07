@@ -1,0 +1,88 @@
+{%- paginate collection.products by section.settings.per_page -%}
+<div class="collection-hero">
+  <div class="page-width">
+    <nav class="breadcrumbs" aria-label="{{ 'general.breadcrumbs' | t }}" style="padding:0 0 14px"><ol><li><a href="{{ routes.root_url }}">{{ 'general.home' | t }}</a></li><li aria-current="page">{{ collection.title | escape }}</li></ol></nav>
+    <h1>{{ collection.title | escape }}</h1>
+    {%- if collection.description != blank -%}<div class="rte">{{ collection.description }}</div>{%- endif -%}
+  </div>
+</div>
+
+<div class="page-width">
+  <div class="toolbar">
+    <button type="button" class="btn btn--ghost facets-toggle" data-facets-toggle aria-controls="Facets" aria-expanded="false" style="min-height:42px">{% render 'icon', name: 'tune', class: 'icon--sm' %}{{ 'collections.filters' | t }}</button>
+    <span class="toolbar__count">{{ 'collections.count' | t: count: collection.products_count }}</span>
+    <label class="visually-hidden" for="SortBy">{{ 'collections.sort' | t }}</label>
+    <select id="SortBy" class="select" data-sort>
+      {%- assign sort_by = collection.sort_by | default: collection.default_sort_by -%}
+      {%- for o in collection.sort_options -%}<option value="{{ o.value }}"{% if o.value == sort_by %} selected{% endif %}>{{ o.name }}</option>{%- endfor -%}
+    </select>
+  </div>
+
+  <div class="facets-layout">
+    {% render 'facets', results: collection, url: collection.url %}
+    <div>
+      {%- liquid
+        assign active = ''
+        for f in collection.filters
+          for v in f.active_values
+            assign active = 'yes'
+          endfor
+        endfor
+      -%}
+      {%- if active == 'yes' -%}
+        <div class="active-filters">
+          {%- for f in collection.filters -%}
+            {%- for v in f.active_values -%}<a class="chip" href="{{ v.url_to_remove }}">{{ v.label | escape }} {% render 'icon', name: 'close', class: 'icon--sm' %}</a>{%- endfor -%}
+            {%- if f.type == 'price_range' and f.min_value.value or f.type == 'price_range' and f.max_value.value -%}<a class="chip" href="{{ f.url_to_remove }}">{{ f.label | escape }} {% render 'icon', name: 'close', class: 'icon--sm' %}</a>{%- endif -%}
+          {%- endfor -%}
+          <a class="chip" href="{{ collection.url }}?sort_by={{ sort_by }}">{{ 'collections.clear' | t }}</a>
+        </div>
+      {%- endif -%}
+
+      {%- if collection.products.size > 0 -%}
+        <ul class="product-grid" style="--cols: 3">
+          {%- for product in collection.products -%}
+            {%- liquid
+              assign eager = false
+              if forloop.index <= 4
+                assign eager = true
+              endif
+            -%}
+            {% render 'product-card', product: product, eager: eager %}
+          {%- endfor -%}
+        </ul>
+      {%- else -%}
+        <p class="empty">{{ 'collections.empty' | t }}</p>
+      {%- endif -%}
+
+      {%- if paginate.pages > 1 -%}
+        <nav aria-label="{{ 'general.pagination' | t }}">
+          <ul class="pagination">
+            {%- for part in paginate.parts -%}
+              <li>{%- if part.is_link -%}<a href="{{ part.url }}">{{ part.title }}</a>{%- elsif part.title == paginate.current_page -%}<span class="current" aria-current="page">{{ part.title }}</span>{%- else -%}<span>{{ part.title }}</span>{%- endif -%}</li>
+            {%- endfor -%}
+          </ul>
+        </nav>
+      {%- endif -%}
+    </div>
+  </div>
+</div>
+{%- endpaginate -%}
+<script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": {{ 'general.home' | t | json }}, "item": {{ request.origin | append: routes.root_url | json }} },
+      { "@type": "ListItem", "position": 2, "name": {{ collection.title | json }} }
+    ]
+  }
+</script>
+{% schema %}
+{
+  "name": "Kolekcja",
+  "settings": [
+    { "type": "range", "id": "per_page", "label": "Produktów na stronę", "min": 8, "max": 48, "step": 4, "default": 24 }
+  ]
+}
+{% endschema %}

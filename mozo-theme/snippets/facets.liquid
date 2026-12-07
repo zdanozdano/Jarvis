@@ -1,0 +1,30 @@
+{%- comment -%}
+  Filtry Shopify (Storefront Filtering). Parametry: results (collection lub search), url (bazowy adres).
+  Filtry włączasz w aplikacji Shopify "Search & Discovery".
+{%- endcomment -%}
+<aside class="facets" id="Facets" aria-label="{{ 'collections.filters' | t }}">
+  <form data-facets action="{{ url }}" method="get">
+    {%- if results.terms -%}<input type="hidden" name="q" value="{{ results.terms | escape }}"><input type="hidden" name="options[prefix]" value="last">{%- endif -%}
+    {%- if results.sort_by -%}<input type="hidden" name="sort_by" value="{{ results.sort_by }}">{%- endif -%}
+    {%- for filter in results.filters -%}
+      <details open>
+        <summary>{{ filter.label | escape }}{% render 'icon', name: 'expand', class: 'icon--sm' %}</summary>
+        {%- case filter.type -%}
+          {%- when 'list', 'boolean' -%}
+            <ul>
+              {%- for v in filter.values -%}
+                <li><label class="check"><input type="checkbox" name="{{ v.param_name }}" value="{{ v.value }}"{% if v.active %} checked{% endif %}{% if v.count == 0 and v.active == false %} disabled{% endif %}><span>{{ v.label | escape }} <span class="muted">({{ v.count }})</span></span></label></li>
+              {%- endfor -%}
+            </ul>
+          {%- when 'price_range' -%}
+            <div class="price-range">
+              <input class="input" type="number" min="0" name="{{ filter.min_value.param_name }}" value="{% if filter.min_value.value %}{{ filter.min_value.value | money_without_currency | replace: ',', '.' | remove: ' ' }}{% endif %}" placeholder="{{ 'collections.from' | t }}" aria-label="{{ 'collections.price_from' | t }}">
+              <input class="input" type="number" min="0" name="{{ filter.max_value.param_name }}" value="{% if filter.max_value.value %}{{ filter.max_value.value | money_without_currency | replace: ',', '.' | remove: ' ' }}{% endif %}" placeholder="{{ filter.range_max | money_without_currency }}" aria-label="{{ 'collections.price_to' | t }}">
+            </div>
+            <button class="btn btn--ghost btn--block" type="submit" style="margin-top:10px;min-height:42px">{{ 'collections.apply' | t }}</button>
+        {%- endcase -%}
+      </details>
+    {%- endfor -%}
+    <noscript><button class="btn btn--block" type="submit">{{ 'collections.apply' | t }}</button></noscript>
+  </form>
+</aside>

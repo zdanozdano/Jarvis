@@ -1,0 +1,48 @@
+{%- comment -%}
+  Formularz odstąpienia od umowy / reklamacji (wysyłany formularzem kontaktowym Shopify na e-mail sklepu).
+  Treść prawną (wzór formularza z załącznika nr 2 do ustawy o prawach konsumenta) wklej w treść strony.
+{%- endcomment -%}
+<div class="page-narrow">
+  <div class="page-hero"><h1>{{ page.title | escape }}</h1></div>
+  {%- if page.content != blank -%}<div class="rte" style="margin-bottom:28px">{{ page.content }}</div>{%- endif -%}
+  {%- form 'contact', id: 'LegalForm', style: 'padding-bottom:80px' -%}
+    <input type="hidden" name="contact[Rodzaj zgłoszenia]" value="{% if section.settings.kind == 'withdrawal' %}Odstąpienie od umowy{% else %}Reklamacja{% endif %}">
+    {%- if form.posted_successfully? -%}
+      <p class="form-msg form-msg--ok" role="status">{{ 'legal.success' | t }}</p>
+    {%- elsif form.errors -%}
+      <div class="form-msg form-msg--error" role="alert">{{ form.errors | default_errors }}</div>
+    {%- endif -%}
+    <div class="field"><label for="LName">{{ 'legal.name' | t }} *</label><input id="LName" class="input" type="text" name="contact[Imię i nazwisko]" autocomplete="name" required></div>
+    <div class="field"><label for="LAddr">{{ 'legal.address' | t }} *</label><input id="LAddr" class="input" type="text" name="contact[Adres]" autocomplete="street-address" required></div>
+    <div class="field"><label for="LEmail">{{ 'contact.email' | t }} *</label><input id="LEmail" class="input" type="email" name="contact[email]" autocomplete="email" required></div>
+    <div class="field"><label for="LOrder">{{ 'legal.order' | t }} *</label><input id="LOrder" class="input" type="text" name="contact[Numer zamówienia]" required></div>
+    <div class="field"><label for="LDate">{{ 'legal.date' | t }} *</label><input id="LDate" class="input" type="date" name="contact[Data odbioru]" required></div>
+    <div class="field"><label for="LItems">{{ 'legal.items' | t }} *</label><input id="LItems" class="input" type="text" name="contact[Produkty]" required></div>
+    {%- if section.settings.kind == 'complaint' -%}
+      <div class="field"><label for="LDefect">{{ 'legal.defect' | t }} *</label><textarea id="LDefect" class="input" name="contact[body]" required></textarea></div>
+      <div class="field"><label for="LClaim">{{ 'legal.claim' | t }} *</label>
+        <select id="LClaim" class="select" name="contact[Żądanie]" required>
+          <option value="Naprawa">{{ 'legal.claim_repair' | t }}</option>
+          <option value="Wymiana">{{ 'legal.claim_replace' | t }}</option>
+          <option value="Obniżenie ceny">{{ 'legal.claim_discount' | t }}</option>
+          <option value="Odstąpienie od umowy">{{ 'legal.claim_withdraw' | t }}</option>
+        </select>
+      </div>
+    {%- else -%}
+      <input type="hidden" name="contact[body]" value="Niniejszym informuję o moim odstąpieniu od umowy sprzedaży powyższych rzeczy.">
+      <div class="field"><label for="LBank">{{ 'legal.bank' | t }}</label><input id="LBank" class="input" type="text" name="contact[Numer konta do zwrotu]" inputmode="numeric"></div>
+    {%- endif -%}
+    <p class="form-note">{{ 'contact.privacy_html' | t: privacy_url: shop.privacy_policy.url }}</p>
+    <button class="btn" type="submit">{{ 'legal.send' | t }}</button>
+  {%- endform -%}
+</div>
+{% schema %}
+{
+  "name": "Formularz prawny",
+  "settings": [
+    { "type": "select", "id": "kind", "label": "Rodzaj", "default": "withdrawal", "options": [
+      { "value": "withdrawal", "label": "Odstąpienie od umowy" }, { "value": "complaint", "label": "Reklamacja" }
+    ] }
+  ]
+}
+{% endschema %}

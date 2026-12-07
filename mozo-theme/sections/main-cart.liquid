@@ -1,0 +1,41 @@
+<div class="page-width">
+  <div class="page-hero"><h1>{{ 'cart.title' | t }}</h1></div>
+  <div id="MainCart">
+    {%- if cart.item_count == 0 -%}
+      <div class="empty">
+        <p>{{ 'cart.empty' | t }}</p>
+        <a class="btn" href="{{ routes.all_products_collection_url }}">{{ 'cart.continue' | t }}</a>
+      </div>
+    {%- else -%}
+      <form action="{{ routes.cart_url }}" method="post" class="cart-page" novalidate>
+        <div>{% render 'cart-lines' %}</div>
+        <aside class="cart-page__aside">
+          {% render 'free-shipping-bar' %}
+          <div class="cart-summary">
+            {%- for d in cart.cart_level_discount_applications -%}
+              <div class="cart-summary__row"><span>{{ d.title | escape }}</span><span>-{{ d.total_allocated_amount | money }}</span></div>
+            {%- endfor -%}
+            <div class="cart-summary__row cart-summary__total"><span>{{ 'cart.subtotal' | t }}</span><span>{{ cart.total_price | money_with_currency }}</span></div>
+            <p class="form-note">{{ 'cart.taxes_shipping' | t }} {{ 'cart.discount_at_checkout' | t }}</p>
+            {%- if section.settings.show_note -%}
+              <div class="field cart-note"><label for="CartNote">{{ 'cart.note' | t }}</label><textarea id="CartNote" class="input" name="note">{{ cart.note }}</textarea></div>
+            {%- endif -%}
+            <button class="btn btn--block" type="submit" name="checkout">{% render 'icon', name: 'lock', class: 'icon--sm' %}{{ 'cart.checkout' | t }}</button>
+            <noscript><button class="btn btn--ghost btn--block" type="submit" name="update">{{ 'cart.update' | t }}</button></noscript>
+            <ul class="payment-icons" style="margin-top:12px">{%- for type in shop.enabled_payment_types -%}<li>{{ type | payment_type_svg_tag }}</li>{%- endfor -%}</ul>
+            {%- if additional_checkout_buttons and section.settings.show_express -%}<div class="additional-checkout-buttons">{{ content_for_additional_checkout_buttons }}</div>{%- endif -%}
+          </div>
+        </aside>
+      </form>
+    {%- endif -%}
+  </div>
+</div>
+{% schema %}
+{
+  "name": "Koszyk",
+  "settings": [
+    { "type": "checkbox", "id": "show_note", "label": "Uwagi do zamówienia", "default": true },
+    { "type": "checkbox", "id": "show_express", "label": "Szybkie płatności (Apple Pay, Shop Pay…)", "default": true }
+  ]
+}
+{% endschema %}

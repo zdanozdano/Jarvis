@@ -1,0 +1,42 @@
+<div class="page-width">
+  <div class="page-hero">
+    {%- assign hello_name = customer.first_name | default: customer.email -%}
+    <span class="eyebrow">{{ 'customer.account.hello' | t: name: hello_name }}</span>
+    <h1>{{ 'customer.account.title' | t }}</h1>
+    <a class="link-arrow" href="{{ routes.account_logout_url }}">{{ 'customer.account.logout' | t }}</a>
+  </div>
+  <div class="account-grid">
+    <div>
+      <h2 style="font-size:20px">{{ 'customer.orders.title' | t }}</h2>
+      {%- paginate customer.orders by 20 -%}
+        {%- if customer.orders.size > 0 -%}
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>{{ 'customer.orders.number' | t }}</th><th>{{ 'customer.orders.date' | t }}</th><th>{{ 'customer.orders.payment' | t }}</th><th>{{ 'customer.orders.fulfillment' | t }}</th><th>{{ 'customer.orders.total' | t }}</th></tr></thead>
+              <tbody>
+                {%- for order in customer.orders -%}
+                  <tr>
+                    <td><a href="{{ order.customer_url }}">{{ order.name }}</a></td>
+                    <td>{{ order.created_at | date: format: 'date' }}</td>
+                    <td><span class="status">{{ order.financial_status_label }}</span></td>
+                    <td><span class="status">{{ order.fulfillment_status_label }}</span></td>
+                    <td>{{ order.total_price | money_with_currency }}</td>
+                  </tr>
+                {%- endfor -%}
+              </tbody>
+            </table>
+          </div>
+          {%- if paginate.pages > 1 -%}<div class="pagination">{{ paginate | default_pagination }}</div>{%- endif -%}
+        {%- else -%}
+          <p class="muted">{{ 'customer.orders.none' | t }}</p>
+        {%- endif -%}
+      {%- endpaginate -%}
+    </div>
+    <aside>
+      <h2 style="font-size:20px">{{ 'customer.account.details' | t }}</h2>
+      <p>{{ customer.name }}<br>{{ customer.email }}</p>
+      {{ customer.default_address | format_address }}
+      <a class="link-arrow" href="{{ routes.account_addresses_url }}">{{ 'customer.addresses.view' | t: count: customer.addresses_count }} {% render 'icon', name: 'arrow', class: 'icon--sm' %}</a>
+    </aside>
+  </div>
+</div>

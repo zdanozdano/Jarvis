@@ -1,0 +1,10 @@
+<div class="auth">
+  <h1>{{ 'customer.activate.title' | t }}</h1>
+  {%- form 'activate_customer_password' -%}
+    {%- if form.errors -%}<div class="form-msg form-msg--error">{{ form.errors | default_errors }}</div>{%- endif -%}
+    <div class="field"><label for="ActPass">{{ 'customer.password' | t }}</label><input id="ActPass" class="input" type="password" name="customer[password]" autocomplete="new-password" minlength="8" required></div>
+    <div class="field"><label for="ActPass2">{{ 'customer.password_confirm' | t }}</label><input id="ActPass2" class="input" type="password" name="customer[password_confirmation]" autocomplete="new-password" required></div>
+    <button class="btn btn--block" type="submit">{{ 'customer.activate.submit' | t }}</button>
+    <button class="btn btn--ghost btn--block" type="submit" name="decline" style="margin-top:8px">{{ 'customer.activate.decline' | t }}</button>
+  {%- endform -%}
+</div>

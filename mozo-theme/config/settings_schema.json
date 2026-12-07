@@ -1,0 +1,77 @@
+[
+  {
+    "name": "theme_info",
+    "theme_name": "MOZO",
+    "theme_version": "1.0.0",
+    "theme_author": "MOZO STORE",
+    "theme_documentation_url": "https://help.shopify.com/manual/online-store/themes",
+    "theme_support_url": "https://help.shopify.com"
+  },
+  {
+    "name": "Intro",
+    "settings": [
+      { "type": "select", "id": "intro_mode", "label": "Kiedy pokazywać intro", "default": "session", "options": [
+        { "value": "session", "label": "Raz na wizytę (zalecane)" },
+        { "value": "always", "label": "Przy każdym wejściu" },
+        { "value": "off", "label": "Wyłączone" }
+      ] },
+      { "type": "checkbox", "id": "intro_home_only", "label": "Tylko na stronie głównej", "default": true, "info": "Klient wchodzący z reklamy prosto na produkt nie będzie czekał na intro." },
+      { "type": "paragraph", "content": "Treść intro (napis, cytat, wideo) edytujesz w sekcji Intro / wejście. Dopisz ?nointro do adresu, aby pominąć intro przy testach." }
+    ]
+  },
+  {
+    "name": "Logo i marka",
+    "settings": [
+      { "type": "image_picker", "id": "logo", "label": "Logo (opcjonalnie)", "info": "Puste = wbudowany znak MN." },
+      { "type": "image_picker", "id": "favicon", "label": "Favicon", "info": "32×32 px PNG" },
+      { "type": "image_picker", "id": "share_image", "label": "Obrazek przy udostępnianiu linku", "info": "1200×628 px" }
+    ]
+  },
+  {
+    "name": "Kolory",
+    "settings": [
+      { "type": "color", "id": "color_background", "label": "Tło", "default": "#0a0a0b" },
+      { "type": "color", "id": "color_text", "label": "Tekst", "default": "#ece9e3" },
+      { "type": "color", "id": "color_accent", "label": "Akcent (promocje)", "default": "#c2184e" }
+    ]
+  },
+  {
+    "name": "Typografia",
+    "settings": [
+      { "type": "font_picker", "id": "type_heading_font", "label": "Nagłówki", "default": "assistant_n4" },
+      { "type": "font_picker", "id": "type_body_font", "label": "Tekst", "default": "assistant_n4" }
+    ]
+  },
+  {
+    "name": "Koszyk i produkt",
+    "settings": [
+      { "type": "number", "id": "free_shipping_threshold", "label": "Próg darmowej dostawy (zł)", "default": 0, "info": "0 = ukryj pasek. Ustaw ten sam próg w Ustawienia → Wysyłka i dostawa." },
+      { "type": "text", "id": "size_chart_page", "label": "Uchwyt strony z tabelą rozmiarów", "default": "tabela-rozmiarow", "info": "Używana, gdy produkt nie ma metapola custom.size_chart." }
+    ]
+  },
+  {
+    "name": "Dane firmy (stopka)",
+    "settings": [
+      { "type": "paragraph", "content": "Obowiązek informacyjny sprzedawcy. Wpisz prawdziwe dane – motyw ich nie zgaduje." },
+      { "type": "text", "id": "company_name", "label": "Nazwa firmy / imię i nazwisko przedsiębiorcy" },
+      { "type": "textarea", "id": "company_address", "label": "Adres" },
+      { "type": "text", "id": "company_nip", "label": "NIP" },
+      { "type": "text", "id": "company_regon", "label": "REGON" },
+      { "type": "text", "id": "company_register", "label": "Rejestr (np. CEIDG / KRS nr …)" },
+      { "type": "text", "id": "contact_email", "label": "E-mail kontaktowy" }
+    ]
+  },
+  {
+    "name": "Social media",
+    "settings": [
+      { "type": "url", "id": "social_instagram", "label": "Instagram", "default": "https://www.instagram.com/mozo_store.pl/" },
+      { "type": "url", "id": "social_tiktok", "label": "TikTok" }
+    ]
+  },
+  {
+    "name": "Cookies",
+    "settings": [
+      { "type": "checkbox", "id": "cookie_banner", "label": "Baner zgód cookies motywu", "default": true, "info": "Korzysta z Shopify Customer Privacy API. Wyłącz, jeśli używasz wbudowanego banera Shopify lub aplikacji CMP." }
+    ]
+  }
+]

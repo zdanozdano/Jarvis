@@ -1,0 +1,14 @@
+<div class="page-width">
+  <div class="page-hero"><h1>{{ 'collections.all_title' | t }}</h1></div>
+  <ul class="product-grid" style="--cols:3;padding-bottom:80px">
+    {%- for c in collections -%}
+      <li class="reveal"><a class="card" href="{{ c.url }}">
+        <div class="card__media">{%- if c.featured_image -%}{{ c.featured_image | image_url: width: 900 | image_tag: loading: 'lazy', widths: '360, 540, 900', sizes: '(min-width: 990px) 33vw, 50vw', alt: c.title }}{%- else -%}{{ 'collection-1' | placeholder_svg_tag }}{%- endif -%}</div>
+        <div class="card__info"><h2 class="card__title">{{ c.title | escape }}</h2><span class="muted">{{ 'collections.count' | t: count: c.products_count }}</span></div>
+      </a></li>
+    {%- endfor -%}
+  </ul>
+</div>
+{% schema %}
+{ "name": "Lista kolekcji", "settings": [] }
+{% endschema %}

@@ -1,0 +1,41 @@
+{%- comment -%}
+  Koszyk boczny. Odświeżany przez Cart AJAX API (sections: "cart-drawer").
+  Ceny, rabaty i sumy liczy serwer Shopify – front tylko je wyświetla.
+{%- endcomment -%}
+<div id="CartDrawer" class="drawer drawer--right" aria-hidden="true">
+  <div class="drawer__overlay" data-close-drawer></div>
+  <div class="drawer__panel" role="dialog" aria-modal="true" aria-label="{{ 'cart.title' | t }}">
+    <div id="CartDrawerInner" data-count="{{ cart.item_count }}" style="display:flex;flex-direction:column;height:100%">
+      <div class="drawer__head">
+        <p class="drawer__title">{{ 'cart.title' | t }} ({{ cart.item_count }})</p>
+        <button type="button" class="icon-btn" data-close-drawer>{% render 'icon', name: 'close' %}<span class="visually-hidden">{{ 'general.close' | t }}</span></button>
+      </div>
+      <div class="drawer__body">
+        {% render 'free-shipping-bar' %}
+        {%- if cart.item_count == 0 -%}
+          <div class="empty">
+            <p>{{ 'cart.empty' | t }}</p>
+            <a class="btn btn--ghost" href="{{ routes.all_products_collection_url }}">{{ 'cart.continue' | t }}</a>
+          </div>
+        {%- else -%}
+          {% render 'cart-lines' %}
+        {%- endif -%}
+      </div>
+      {%- if cart.item_count > 0 -%}
+        <div class="drawer__foot">
+          <div class="cart-summary">
+            {%- for d in cart.cart_level_discount_applications -%}
+              <div class="cart-summary__row"><span>{{ d.title | escape }}</span><span>-{{ d.total_allocated_amount | money }}</span></div>
+            {%- endfor -%}
+            <div class="cart-summary__row cart-summary__total"><span>{{ 'cart.subtotal' | t }}</span><span>{{ cart.total_price | money_with_currency }}</span></div>
+            <p class="form-note">{{ 'cart.taxes_shipping' | t }}</p>
+            <form action="{{ routes.cart_url }}" method="post">
+              <button class="btn btn--block" type="submit" name="checkout">{% render 'icon', name: 'lock', class: 'icon--sm' %}{{ 'cart.checkout' | t }}</button>
+            </form>
+            <a class="link-arrow" style="justify-content:center;margin-top:6px" href="{{ routes.cart_url }}">{{ 'cart.view' | t }}</a>
+          </div>
+        </div>
+      {%- endif -%}
+    </div>
+  </div>
+</div>

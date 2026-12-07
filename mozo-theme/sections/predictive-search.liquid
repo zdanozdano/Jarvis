@@ -1,0 +1,21 @@
+{%- comment -%} Renderowane przez /search/suggest?section_id=predictive-search {%- endcomment -%}
+<div id="PredictiveInner">
+  {%- if predictive_search.performed -%}
+    {%- assign res = predictive_search.resources -%}
+    {%- if res.products.size > 0 or res.collections.size > 0 or res.pages.size > 0 -%}
+      <ul>
+        {%- for p in res.products -%}
+          <li><a href="{{ p.url }}">
+            {%- if p.featured_image -%}{{ p.featured_image | image_url: width: 120 | image_tag: loading: 'lazy', alt: '' }}{%- endif -%}
+            <span><strong>{{ p.title | escape }}</strong><br><span class="muted">{{ p.price | money }}</span></span>
+          </a></li>
+        {%- endfor -%}
+        {%- for c in res.collections -%}<li><a href="{{ c.url }}">{% render 'icon', name: 'arrow', class: 'icon--sm' %}{{ c.title | escape }}</a></li>{%- endfor -%}
+        {%- for pg in res.pages -%}<li><a href="{{ pg.url }}">{% render 'icon', name: 'arrow', class: 'icon--sm' %}{{ pg.title | escape }}</a></li>{%- endfor -%}
+      </ul>
+      <p><a class="link-arrow" href="{{ routes.search_url }}?q={{ predictive_search.terms | url_encode }}">{{ 'search.all_results' | t }} {% render 'icon', name: 'arrow', class: 'icon--sm' %}</a></p>
+    {%- else -%}
+      <p class="muted">{{ 'search.no_results' | t: terms: predictive_search.terms }}</p>
+    {%- endif -%}
+  {%- endif -%}
+</div>

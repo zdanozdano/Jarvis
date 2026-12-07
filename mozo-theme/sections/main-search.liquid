@@ -1,0 +1,40 @@
+{%- paginate search.results by 24 -%}
+<div class="collection-hero">
+  <div class="page-width">
+    <h1>{{ 'search.title' | t }}</h1>
+    <form action="{{ routes.search_url }}" method="get" role="search" class="inline-form" style="max-width:640px">
+      <label class="visually-hidden" for="MainSearch">{{ 'general.search' | t }}</label>
+      <input id="MainSearch" class="input" type="search" name="q" value="{{ search.terms | escape }}" placeholder="{{ 'general.search_placeholder' | t }}">
+      <input type="hidden" name="options[prefix]" value="last">
+      <button class="btn" type="submit">{% render 'icon', name: 'search', class: 'icon--sm' %}<span class="visually-hidden">{{ 'general.search' | t }}</span></button>
+    </form>
+    {%- if search.performed -%}<p class="muted" style="margin-top:14px">{{ 'search.results_count' | t: count: search.results_count, terms: search.terms }}</p>{%- endif -%}
+  </div>
+</div>
+<div class="page-width">
+  {%- if search.performed -%}
+    <div class="facets-layout" style="padding-top:24px">
+      {%- if search.filters.size > 0 -%}{% render 'facets', results: search, url: routes.search_url %}{%- else -%}<div></div>{%- endif -%}
+      <div>
+        {%- if search.results_count > 0 -%}
+          <ul class="product-grid" style="--cols: 3">
+            {%- for item in search.results -%}
+              {%- if item.object_type == 'product' -%}
+                {% render 'product-card', product: item %}
+              {%- else -%}
+                <li><a class="card" href="{{ item.url }}"><div class="card__info"><span class="eyebrow">{{ item.object_type }}</span><h3 class="card__title">{{ item.title | escape }}</h3></div></a></li>
+              {%- endif -%}
+            {%- endfor -%}
+          </ul>
+        {%- else -%}
+          <p class="empty">{{ 'search.no_results' | t: terms: search.terms }}</p>
+        {%- endif -%}
+        {%- if paginate.pages > 1 -%}<div class="pagination">{{ paginate | default_pagination }}</div>{%- endif -%}
+      </div>
+    </div>
+  {%- endif -%}
+</div>
+{%- endpaginate -%}
+{% schema %}
+{ "name": "Wyszukiwarka", "settings": [] }
+{% endschema %}

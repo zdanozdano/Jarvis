@@ -1,0 +1,43 @@
+<div class="page-width">
+  <div class="page-hero">
+    <a class="link-arrow" href="{{ routes.account_url }}">{{ 'customer.account.back' | t }}</a>
+    <h1>{{ 'customer.order.title' | t: name: order.name }}</h1>
+    {%- assign placed = order.created_at | date: format: 'date_at_time' -%}
+    <p class="muted">{{ 'customer.order.placed' | t: date: placed }}</p>
+    {%- if order.cancelled -%}
+      {%- assign cancelled_at = order.cancelled_at | date: format: 'date_at_time' -%}
+      <p class="form-msg form-msg--error">{{ 'customer.order.cancelled' | t: date: cancelled_at }} – {{ order.cancel_reason_label }}</p>
+    {%- endif -%}
+  </div>
+  <div class="account-grid">
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>{{ 'customer.order.product' | t }}</th><th>{{ 'customer.order.quantity' | t }}</th><th>{{ 'customer.orders.total' | t }}</th></tr></thead>
+        <tbody>
+          {%- for line in order.line_items -%}
+            <tr>
+              <td>{{ line.title | link_to: line.product.url }}{%- if line.fulfillment -%}<br><span class="muted">{{ 'customer.order.shipped' | t }} {{ line.fulfillment.created_at | date: format: 'date' }}{% if line.fulfillment.tracking_url %} · <a href="{{ line.fulfillment.tracking_url }}" target="_blank" rel="noopener">{{ 'customer.order.track' | t }} {{ line.fulfillment.tracking_number }}</a>{% endif %}</span>{%- endif -%}</td>
+              <td>{{ line.quantity }}</td>
+              <td>{{ line.final_line_price | money }}</td>
+            </tr>
+          {%- endfor -%}
+        </tbody>
+        <tfoot>
+          <tr><td colspan="2">{{ 'customer.order.subtotal' | t }}</td><td>{{ order.line_items_subtotal_price | money }}</td></tr>
+          {%- for d in order.cart_level_discount_applications -%}<tr><td colspan="2">{{ d.title }}</td><td>-{{ d.total_allocated_amount | money }}</td></tr>{%- endfor -%}
+          {%- for s in order.shipping_methods -%}<tr><td colspan="2">{{ 'customer.order.shipping' | t }} ({{ s.title }})</td><td>{{ s.price | money }}</td></tr>{%- endfor -%}
+          {%- for t in order.tax_lines -%}<tr><td colspan="2">{{ 'customer.order.tax' | t }} {{ t.title }} {{ t.rate_percentage }}%</td><td>{{ t.price | money }}</td></tr>{%- endfor -%}
+          <tr><td colspan="2"><strong>{{ 'customer.orders.total' | t }}</strong></td><td><strong>{{ order.total_price | money_with_currency }}</strong></td></tr>
+        </tfoot>
+      </table>
+    </div>
+    <aside>
+      <p><span class="status">{{ order.financial_status_label }}</span> <span class="status">{{ order.fulfillment_status_label }}</span></p>
+      <h2 style="font-size:16px">{{ 'customer.order.billing' | t }}</h2>
+      {{ order.billing_address | format_address }}
+      <h2 style="font-size:16px;margin-top:20px">{{ 'customer.order.shipping_address' | t }}</h2>
+      {{ order.shipping_address | format_address }}
+      <p style="margin-top:20px"><a href="{{ pages['odstapienie-od-umowy'].url | default: '/pages/odstapienie-od-umowy' }}">{{ 'customer.order.return' | t }}</a></p>
+    </aside>
+  </div>
+</div>

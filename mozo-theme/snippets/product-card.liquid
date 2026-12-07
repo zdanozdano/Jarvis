@@ -1,0 +1,35 @@
+{%- comment -%} Karta produktu. Parametry: product, eager (true dla pierwszych kart nad zgięciem) {%- endcomment -%}
+{%- liquid
+  assign img = product.featured_media
+  assign img2 = product.media[1]
+  assign loading = 'lazy'
+  if eager
+    assign loading = 'eager'
+  endif
+  assign on_sale = false
+  if product.compare_at_price > product.price
+    assign on_sale = true
+  endif
+-%}
+<li class="reveal">
+  <a class="card" href="{{ product.url }}">
+    <div class="card__media">
+      {%- if img -%}
+        {{ img | image_url: width: 900 | image_tag: loading: loading, widths: '360, 540, 720, 900', sizes: '(min-width: 990px) 25vw, 50vw', alt: img.alt | default: product.title }}
+        {%- if img2 and img2.media_type == 'image' -%}
+          {{ img2 | image_url: width: 900 | image_tag: loading: 'lazy', widths: '360, 540, 720, 900', sizes: '(min-width: 990px) 25vw, 50vw', alt: '' }}
+        {%- endif -%}
+      {%- else -%}
+        {{ 'product-apparel-1' | placeholder_svg_tag: 'placeholder' }}
+      {%- endif -%}
+      <div class="card__badges">
+        {%- unless product.available -%}<span class="badge badge--soldout">{{ 'products.sold_out' | t }}</span>{%- endunless -%}
+        {%- if on_sale and product.available -%}<span class="badge badge--sale">{{ 'products.sale' | t }}</span>{%- endif -%}
+      </div>
+    </div>
+    <div class="card__info">
+      <h3 class="card__title">{{ product.title | escape }}</h3>
+      {%- render 'price', product: product -%}
+    </div>
+  </a>
+</li>

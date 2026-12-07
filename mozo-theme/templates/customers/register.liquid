@@ -1,0 +1,14 @@
+<div class="auth">
+  <h1>{{ 'customer.register.title' | t }}</h1>
+  {%- form 'create_customer', novalidate: 'novalidate' -%}
+    {%- if form.errors -%}<div class="form-msg form-msg--error" role="alert">{{ form.errors | default_errors }}</div>{%- endif -%}
+    <div class="field"><label for="RegFirst">{{ 'customer.first_name' | t }}</label><input id="RegFirst" class="input" type="text" name="customer[first_name]" autocomplete="given-name"></div>
+    <div class="field"><label for="RegLast">{{ 'customer.last_name' | t }}</label><input id="RegLast" class="input" type="text" name="customer[last_name]" autocomplete="family-name"></div>
+    <div class="field"><label for="RegEmail">{{ 'customer.email' | t }} *</label><input id="RegEmail" class="input" type="email" name="customer[email]" autocomplete="email" required></div>
+    <div class="field"><label for="RegPass">{{ 'customer.password' | t }} *</label><input id="RegPass" class="input" type="password" name="customer[password]" autocomplete="new-password" minlength="8" required></div>
+    <label class="check" style="margin-bottom:12px"><input type="checkbox" required><span>{{ 'customer.register.terms_html' | t: terms_url: shop.terms_of_service.url, privacy_url: shop.privacy_policy.url }}</span></label>
+    <label class="check" style="margin-bottom:20px"><input type="checkbox" name="customer[accepts_marketing]" value="true"><span>{{ 'customer.register.marketing' | t }}</span></label>
+    <button class="btn btn--block" type="submit">{{ 'customer.register.submit' | t }}</button>
+  {%- endform -%}
+  <p class="auth__alt">{{ 'customer.register.have_account' | t }} <a href="{{ routes.account_login_url }}">{{ 'customer.login.title' | t }}</a></p>
+</div>

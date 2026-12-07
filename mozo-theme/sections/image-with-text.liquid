@@ -1,0 +1,35 @@
+<section class="section" id="lookbook" aria-labelledby="IWT-{{ section.id }}">
+  <div class="page-width split{% if section.settings.reverse %} split--reverse{% endif %}">
+    <div class="split__media{% if section.settings.image_2 != blank or section.settings.image == blank %} split__media--duo{% endif %} reveal">
+      {%- if section.settings.image != blank -%}
+        {{ section.settings.image | image_url: width: 1400 | image_tag: loading: 'lazy', widths: '600, 900, 1400', sizes: '(min-width: 990px) 50vw, 100vw' }}
+        {%- if section.settings.image_2 != blank -%}{{ section.settings.image_2 | image_url: width: 1000 | image_tag: loading: 'lazy', widths: '400, 700, 1000', sizes: '(min-width: 990px) 25vw, 50vw' }}{%- endif -%}
+      {%- else -%}
+        <img src="{{ 'mozo-studio.jpg' | asset_url }}" alt="{{ 'home.studio_alt' | t }}" width="512" height="708" loading="lazy">
+        <img src="{{ 'mozo-camo.jpg' | asset_url }}" alt="{{ 'home.camo_alt' | t }}" width="360" height="688" loading="lazy">
+      {%- endif -%}
+    </div>
+    <div class="reveal">
+      {%- if section.settings.eyebrow != blank -%}<span class="eyebrow">{{ section.settings.eyebrow | escape }}</span>{%- endif -%}
+      <h2 id="IWT-{{ section.id }}">{{ section.settings.heading | escape }}</h2>
+      <div class="rte muted">{{ section.settings.text }}</div>
+      {%- if section.settings.cta_label != blank -%}<a class="link-arrow" href="{{ section.settings.cta_link | default: routes.all_products_collection_url }}">{{ section.settings.cta_label | escape }} {% render 'icon', name: 'arrow', class: 'icon--sm' %}</a>{%- endif -%}
+    </div>
+  </div>
+</section>
+{% schema %}
+{
+  "name": "Obraz z tekstem",
+  "settings": [
+    { "type": "image_picker", "id": "image", "label": "Zdjęcie główne" },
+    { "type": "image_picker", "id": "image_2", "label": "Drugie zdjęcie (opcjonalnie)" },
+    { "type": "checkbox", "id": "reverse", "label": "Zdjęcie po prawej", "default": false },
+    { "type": "text", "id": "eyebrow", "label": "Nadtytuł", "default": "Behind the drop" },
+    { "type": "text", "id": "heading", "label": "Nagłówek", "default": "Made in the studio" },
+    { "type": "richtext", "id": "text", "label": "Tekst", "default": "<p>Każdy drop MOZO powstaje od zera: projekt, nadruk, zdjęcia. Krótkie serie, bez dodruków. Kiedy się skończy – szukaj go na kolejnym dropie.</p>" },
+    { "type": "text", "id": "cta_label", "label": "Link – tekst", "default": "Zobacz drop" },
+    { "type": "url", "id": "cta_link", "label": "Link" }
+  ],
+  "presets": [{ "name": "Obraz z tekstem" }]
+}
+{% endschema %}

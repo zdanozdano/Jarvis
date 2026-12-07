@@ -1,0 +1,15 @@
+{%- form 'customer_address', address -%}
+  {%- if form.errors -%}<div class="form-msg form-msg--error">{{ form.errors | default_errors }}</div>{%- endif -%}
+  {%- assign fid = form.id | default: 'new' -%}
+  <div class="field"><label for="AF-first-{{ fid }}">{{ 'customer.first_name' | t }}</label><input id="AF-first-{{ fid }}" class="input" name="address[first_name]" value="{{ form.first_name }}" autocomplete="given-name"></div>
+  <div class="field"><label for="AF-last-{{ fid }}">{{ 'customer.last_name' | t }}</label><input id="AF-last-{{ fid }}" class="input" name="address[last_name]" value="{{ form.last_name }}" autocomplete="family-name"></div>
+  <div class="field"><label for="AF-company-{{ fid }}">{{ 'customer.addresses.company' | t }}</label><input id="AF-company-{{ fid }}" class="input" name="address[company]" value="{{ form.company }}" autocomplete="organization"></div>
+  <div class="field"><label for="AF-a1-{{ fid }}">{{ 'customer.addresses.address1' | t }}</label><input id="AF-a1-{{ fid }}" class="input" name="address[address1]" value="{{ form.address1 }}" autocomplete="address-line1" required></div>
+  <div class="field"><label for="AF-a2-{{ fid }}">{{ 'customer.addresses.address2' | t }}</label><input id="AF-a2-{{ fid }}" class="input" name="address[address2]" value="{{ form.address2 }}" autocomplete="address-line2"></div>
+  <div class="field"><label for="AF-zip-{{ fid }}">{{ 'customer.addresses.zip' | t }}</label><input id="AF-zip-{{ fid }}" class="input" name="address[zip]" value="{{ form.zip }}" autocomplete="postal-code" required></div>
+  <div class="field"><label for="AF-city-{{ fid }}">{{ 'customer.addresses.city' | t }}</label><input id="AF-city-{{ fid }}" class="input" name="address[city]" value="{{ form.city }}" autocomplete="address-level2" required></div>
+  <div class="field"><label for="AF-country-{{ fid }}">{{ 'customer.addresses.country' | t }}</label><select id="AF-country-{{ fid }}" class="select" name="address[country]" autocomplete="country">{{ all_country_option_tags }}</select></div>
+  <div class="field"><label for="AF-phone-{{ fid }}">{{ 'customer.addresses.phone' | t }}</label><input id="AF-phone-{{ fid }}" class="input" type="tel" name="address[phone]" value="{{ form.phone }}" autocomplete="tel"></div>
+  <label class="check" style="margin-bottom:14px">{{ form.set_as_default_checkbox }}<span>{{ 'customer.addresses.set_default' | t }}</span></label>
+  <button class="btn" type="submit">{{ 'customer.addresses.save' | t }}</button>
+{%- endform -%}

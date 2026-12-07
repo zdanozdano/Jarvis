@@ -1,0 +1,21 @@
+{%- comment -%} Formularz kontaktowy Shopify – wiadomość trafia na e-mail sklepu (Ustawienia → Informacje o sklepie). {%- endcomment -%}
+<div class="page-narrow">
+  <div class="page-hero"><h1>{{ page.title | escape }}</h1></div>
+  {%- if page.content != blank -%}<div class="rte" style="margin-bottom:28px">{{ page.content }}</div>{%- endif -%}
+  {%- form 'contact', id: 'ContactForm', style: 'padding-bottom:80px' -%}
+    {%- if form.posted_successfully? -%}
+      <p class="form-msg form-msg--ok" role="status">{{ 'contact.success' | t }}</p>
+    {%- elsif form.errors -%}
+      <div class="form-msg form-msg--error" role="alert">{{ form.errors | default_errors }}</div>
+    {%- endif -%}
+    <div class="field"><label for="CName">{{ 'contact.name' | t }}</label><input id="CName" class="input" type="text" name="contact[{{ 'contact.name' | t }}]" autocomplete="name" required value="{{ form.name }}"></div>
+    <div class="field"><label for="CEmail">{{ 'contact.email' | t }} *</label><input id="CEmail" class="input" type="email" name="contact[email]" autocomplete="email" required value="{{ form.email }}"></div>
+    <div class="field"><label for="COrder">{{ 'contact.order' | t }}</label><input id="COrder" class="input" type="text" name="contact[{{ 'contact.order' | t }}]"></div>
+    <div class="field"><label for="CBody">{{ 'contact.message' | t }} *</label><textarea id="CBody" class="input" name="contact[body]" required>{{ form.body }}</textarea></div>
+    <p class="form-note">{{ 'contact.privacy_html' | t: privacy_url: shop.privacy_policy.url }}</p>
+    <button class="btn" type="submit">{{ 'contact.send' | t }}</button>
+  {%- endform -%}
+</div>
+{% schema %}
+{ "name": "Formularz kontaktowy", "settings": [] }
+{% endschema %}

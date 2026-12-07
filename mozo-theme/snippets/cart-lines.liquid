@@ -1,0 +1,38 @@
+{%- comment -%} Pozycje koszyka – wspólne dla szuflady i strony /cart {%- endcomment -%}
+<ul class="cart-items">
+  {%- for item in cart.items -%}
+    <li class="cart-item" data-line-key="{{ item.key }}">
+      <a class="cart-item__media" href="{{ item.url }}" tabindex="-1" aria-hidden="true">
+        {%- if item.image -%}{{ item.image | image_url: width: 240 | image_tag: loading: 'lazy', alt: '' }}{%- endif -%}
+      </a>
+      <div>
+        <a class="cart-item__title" href="{{ item.url }}">{{ item.product.title | escape }}</a>
+        <div class="cart-item__meta">
+          {%- unless item.product.has_only_default_variant -%}
+            {%- for o in item.options_with_values -%}{{ o.name }}: {{ o.value }}{% unless forloop.last %} · {% endunless %}{%- endfor -%}
+          {%- endunless -%}
+          {%- for p in item.properties -%}
+            {%- assign first_char = p.first | slice: 0 -%}
+            {%- if p.last != blank and first_char != '_' -%}<br>{{ p.first }}: {{ p.last }}{%- endif -%}
+          {%- endfor -%}
+          {%- if item.selling_plan_allocation -%}<br>{{ item.selling_plan_allocation.selling_plan.name }}{%- endif -%}
+        </div>
+        <div class="cart-item__row">
+          <div class="qty">
+            <button type="button" data-line-qty="-1" aria-label="{{ 'cart.decrease' | t: product: item.product.title | escape }}">{% render 'icon', name: 'remove', class: 'icon--sm' %}</button>
+            <input type="number" name="updates[]" value="{{ item.quantity }}" min="0" data-qty-input aria-label="{{ 'cart.quantity' | t }}"{% if item.variant.inventory_management == 'shopify' and item.variant.inventory_policy == 'deny' %} max="{{ item.variant.inventory_quantity }}"{% endif %}>
+            <button type="button" data-line-qty="1" aria-label="{{ 'cart.increase' | t: product: item.product.title | escape }}">{% render 'icon', name: 'add', class: 'icon--sm' %}</button>
+          </div>
+          <div style="text-align:right">
+            {%- if item.original_line_price != item.final_line_price -%}<s class="muted" style="font-size:12px">{{ item.original_line_price | money }}</s><br>{%- endif -%}
+            <strong>{{ item.final_line_price | money }}</strong>
+          </div>
+        </div>
+        {%- for d in item.line_level_discount_allocations -%}
+          <div class="cart-item__discount">{{ d.discount_application.title | escape }} (-{{ d.amount | money }})</div>
+        {%- endfor -%}
+        <button type="button" class="cart-item__remove" data-line-remove>{{ 'cart.remove' | t }}</button>
+      </div>
+    </li>
+  {%- endfor -%}
+</ul>

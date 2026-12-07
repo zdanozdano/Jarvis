@@ -1,0 +1,118 @@
+{%- comment -%}
+  Stopka: newsletter ze zgodą, menu, wszystkie dokumenty prawne z Shopify (shop.policies),
+  strony informacyjne, dane sprzedawcy (Ustawienia motywu → Dane firmy), metody płatności.
+{%- endcomment -%}
+<footer class="site-footer">
+  <div class="page-width">
+    <div class="footer-top">
+      <div class="footer-brand">
+        {% render 'mozo-mark', title: shop.name %}
+        {%- if section.settings.verse != blank -%}<p class="footer-brand__verse">{{ section.settings.verse | escape }}</p>{%- endif -%}
+        {%- if section.settings.show_newsletter -%}
+          {%- form 'customer', id: 'FooterNewsletter', class: 'footer-newsletter' -%}
+            <input type="hidden" name="contact[tags]" value="newsletter">
+            <h2 class="eyebrow" style="margin-top:20px">{{ 'newsletter.title' | t }}</h2>
+            {%- if form.posted_successfully? -%}
+              <p class="form-msg form-msg--ok" role="status">{{ 'newsletter.success' | t }}</p>
+            {%- elsif form.errors -%}
+              <div class="form-msg form-msg--error" role="alert">{{ form.errors | default_errors }}</div>
+            {%- endif -%}
+            <div class="inline-form">
+              <label class="visually-hidden" for="FooterEmail">{{ 'newsletter.email' | t }}</label>
+              <input id="FooterEmail" class="input" type="email" name="contact[email]" required autocomplete="email" placeholder="{{ 'newsletter.email' | t }}">
+              <button class="btn" type="submit" aria-label="{{ 'newsletter.submit' | t }}">{% render 'icon', name: 'arrow', class: 'icon--sm' %}</button>
+            </div>
+            <label class="check" style="margin-top:10px">
+              <input type="checkbox" name="contact[accepts_marketing]" value="true" required>
+              <span>{{ 'newsletter.consent_html' | t: privacy_url: shop.privacy_policy.url }}</span>
+            </label>
+          {%- endform -%}
+        {%- endif -%}
+      </div>
+
+      {%- for block in section.blocks -%}
+        {%- if block.type == 'menu' -%}
+          {%- assign m = linklists[block.settings.menu] -%}
+          <div class="footer-col" {{ block.shopify_attributes }}>
+            <h2>{{ block.settings.title | default: m.title | escape }}</h2>
+            <ul>{%- for link in m.links -%}<li><a href="{{ link.url }}">{{ link.title | escape }}</a></li>{%- endfor -%}</ul>
+          </div>
+        {%- endif -%}
+      {%- endfor -%}
+
+      <div class="footer-col">
+        <h2>{{ 'footer.legal' | t }}</h2>
+        <ul>
+          {%- for policy in shop.policies -%}
+            {%- if policy != blank -%}<li><a href="{{ policy.url }}">{{ policy.title | escape }}</a></li>{%- endif -%}
+          {%- endfor -%}
+          {%- assign legal_handles = 'polityka-cookies,odstapienie-od-umowy,reklamacje,faq,kontakt' | split: ',' -%}
+          {%- for h in legal_handles -%}
+            {%- assign pg = pages[h] -%}
+            {%- if pg != empty and pg.title != blank -%}<li><a href="{{ pg.url }}">{{ pg.title | escape }}</a></li>{%- endif -%}
+          {%- endfor -%}
+          <li><button type="button" class="linklike" data-open-consent>{{ 'cookies.settings' | t }}</button></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h2>{{ 'footer.contact' | t }}</h2>
+        <ul>
+          {%- if settings.contact_email != blank -%}<li><a href="mailto:{{ settings.contact_email }}">{% render 'icon', name: 'mail', class: 'icon--sm' %}{{ settings.contact_email }}</a></li>{%- endif -%}
+          {%- if settings.social_instagram != blank -%}<li><a href="{{ settings.social_instagram }}" target="_blank" rel="noopener">Instagram</a></li>{%- endif -%}
+          {%- if settings.social_tiktok != blank -%}<li><a href="{{ settings.social_tiktok }}" target="_blank" rel="noopener">TikTok</a></li>{%- endif -%}
+        </ul>
+        {%- if settings.company_name != blank -%}
+          <address class="footer-company" style="margin-top:18px">
+            {{ settings.company_name | escape }}<br>
+            {%- if settings.company_address != blank -%}{{ settings.company_address | escape | newline_to_br }}<br>{%- endif -%}
+            {%- if settings.company_nip != blank -%}NIP: {{ settings.company_nip | escape }}<br>{%- endif -%}
+            {%- if settings.company_regon != blank -%}REGON: {{ settings.company_regon | escape }}<br>{%- endif -%}
+            {%- if settings.company_register != blank -%}{{ settings.company_register | escape }}{%- endif -%}
+          </address>
+        {%- elsif request.design_mode -%}
+          <p class="legal-note" style="margin-top:18px">{{ 'footer.company_missing' | t }}</p>
+        {%- endif -%}
+      </div>
+    </div>
+  </div>
+
+  {%- if section.settings.giant_word != blank -%}
+    <p class="footer-giant chrome-text" aria-hidden="true">{{ section.settings.giant_word | escape }}</p>
+  {%- endif -%}
+
+  <div class="page-width footer-bottom">
+    <span>&copy; {{ 'now' | date: '%Y' }} {{ shop.name | link_to: routes.root_url }}</span>
+    {%- if section.settings.show_payment_icons -%}
+      <ul class="payment-icons" aria-label="{{ 'footer.payments' | t }}">
+        {%- for type in shop.enabled_payment_types -%}<li>{{ type | payment_type_svg_tag }}</li>{%- endfor -%}
+      </ul>
+    {%- endif -%}
+  </div>
+</footer>
+
+{% schema %}
+{
+  "name": "Stopka",
+  "settings": [
+    { "type": "text", "id": "verse", "label": "Cytat", "default": "When the time is right, I the Lord will make it happen." },
+    { "type": "checkbox", "id": "show_newsletter", "label": "Newsletter", "default": true },
+    { "type": "text", "id": "giant_word", "label": "Duży napis na dole", "default": "MOZO" },
+    { "type": "checkbox", "id": "show_payment_icons", "label": "Ikony płatności", "default": true },
+    { "type": "paragraph", "content": "Dokumenty prawne pobierane są automatycznie z: Ustawienia → Zasady (Policies). Strony o uchwytach polityka-cookies, odstapienie-od-umowy, reklamacje, faq, kontakt pojawią się tu same, gdy je utworzysz." }
+  ],
+  "blocks": [
+    {
+      "type": "menu",
+      "name": "Menu",
+      "settings": [
+        { "type": "text", "id": "title", "label": "Nagłówek" },
+        { "type": "link_list", "id": "menu", "label": "Menu", "default": "footer" }
+      ]
+    }
+  ],
+  "default": {
+    "blocks": [ { "type": "menu", "settings": { "title": "Sklep", "menu": "main-menu" } } ]
+  }
+}
+{% endschema %}

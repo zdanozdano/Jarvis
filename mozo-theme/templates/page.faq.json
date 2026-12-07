@@ -1,0 +1,17 @@
+{
+  "sections": {
+    "faq": {
+      "type": "faq",
+      "blocks": {
+        "q1": { "type": "question", "settings": { "question": "Ile trwa wysyłka?", "answer": "<p>Zamówienia nadajemy w 1–3 dni robocze od zaksięgowania płatności. Dostawa przewoźnikiem zwykle trwa 1–2 dni robocze. [SPRAWDŹ I DOSTOSUJ]</p>" } },
+        "q2": { "type": "question", "settings": { "question": "Jak zwrócić produkt?", "answer": "<p>Masz 14 dni od otrzymania paczki na odstąpienie od umowy bez podania przyczyny. Wypełnij formularz na stronie „Odstąpienie od umowy” i odeślij produkt w ciągu 14 dni od złożenia oświadczenia.</p>" } },
+        "q3": { "type": "question", "settings": { "question": "Jak dobrać rozmiar?", "answer": "<p>Wymiary każdego produktu znajdziesz w tabeli rozmiarów na jego stronie. Nasze longsleeve’y mają krój oversize. [UZUPEŁNIJ]</p>" } },
+        "q4": { "type": "question", "settings": { "question": "Czy będzie dodruk?", "answer": "<p>Dropy są limitowane. Zapisz się na powiadomienie, żeby nie przegapić kolejnego.</p>" } },
+        "q5": { "type": "question", "settings": { "question": "Jakie są metody płatności?", "answer": "<p>BLIK, karty płatnicze, Apple Pay, Google Pay i inne metody dostępne w kasie. [DOSTOSUJ DO WŁĄCZONYCH METOD]</p>" } }
+      },
+      "block_order": ["q1", "q2", "q3", "q4", "q5"],
+      "settings": {}
+    }
+  },
+  "order": ["faq"]
+}

@@ -1,0 +1,17 @@
+{%- paginate blog.articles by 12 -%}
+<div class="page-width">
+  <div class="page-hero"><h1>{{ blog.title | escape }}</h1></div>
+  <ul class="product-grid" style="--cols:3;padding-bottom:40px">
+    {%- for article in blog.articles -%}
+      <li class="reveal"><a class="card" href="{{ article.url }}">
+        <div class="card__media">{%- if article.image -%}{{ article.image | image_url: width: 900 | image_tag: loading: 'lazy', widths: '360, 540, 900', sizes: '(min-width: 990px) 33vw, 50vw' }}{%- endif -%}</div>
+        <div class="card__info"><span class="muted">{{ article.published_at | date: format: 'date' }}</span><h2 class="card__title">{{ article.title | escape }}</h2></div>
+      </a></li>
+    {%- endfor -%}
+  </ul>
+  {%- if paginate.pages > 1 -%}<div class="pagination" style="padding-bottom:80px">{{ paginate | default_pagination }}</div>{%- endif -%}
+</div>
+{%- endpaginate -%}
+{% schema %}
+{ "name": "Blog", "settings": [] }
+{% endschema %}

@@ -1,0 +1,35 @@
+<section class="section newsletter" aria-labelledby="NL-{{ section.id }}">
+  <div class="page-width reveal">
+    <span class="eyebrow">{{ section.settings.eyebrow | escape }}</span>
+    <h2 id="NL-{{ section.id }}">{{ section.settings.heading | escape }}</h2>
+    {%- if section.settings.text != blank -%}<p class="muted">{{ section.settings.text | escape }}</p>{%- endif -%}
+    {%- form 'customer', id: 'NewsletterForm' -%}
+      <input type="hidden" name="contact[tags]" value="newsletter">
+      {%- if form.posted_successfully? -%}
+        <p class="form-msg form-msg--ok" role="status">{{ 'newsletter.success' | t }}</p>
+      {%- elsif form.errors -%}
+        <div class="form-msg form-msg--error" role="alert">{{ form.errors | default_errors }}</div>
+      {%- endif -%}
+      <div class="inline-form">
+        <label class="visually-hidden" for="NLEmail">{{ 'newsletter.email' | t }}</label>
+        <input id="NLEmail" class="input" type="email" name="contact[email]" required autocomplete="email" placeholder="{{ 'newsletter.email' | t }}">
+        <button class="btn" type="submit">{{ 'newsletter.submit' | t }}</button>
+      </div>
+      <label class="check" style="margin-top:12px">
+        <input type="checkbox" name="contact[accepts_marketing]" value="true" required>
+        <span>{{ 'newsletter.consent_html' | t: privacy_url: shop.privacy_policy.url }}</span>
+      </label>
+    {%- endform -%}
+  </div>
+</section>
+{% schema %}
+{
+  "name": "Newsletter",
+  "settings": [
+    { "type": "text", "id": "eyebrow", "label": "Nadtytuł", "default": "Join the family" },
+    { "type": "text", "id": "heading", "label": "Nagłówek", "default": "Bądź pierwszy przy dropie" },
+    { "type": "text", "id": "text", "label": "Tekst", "default": "Info o dropach i wcześniejszy dostęp. Bez spamu, wypiszesz się jednym kliknięciem." }
+  ],
+  "presets": [{ "name": "Newsletter" }]
+}
+{% endschema %}

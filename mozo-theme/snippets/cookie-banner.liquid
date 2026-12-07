@@ -1,0 +1,27 @@
+{%- comment -%}
+  Baner zgód cookies oparty o Shopify Customer Privacy API (window.Shopify.customerPrivacy).
+  Zgody zapisuje Shopify, a piksele/analityka Shopify je respektują.
+  Odrzucenie jest tak samo łatwe jak akceptacja (wymóg RODO/ePrivacy, wytyczne EROD).
+  Jeśli w panelu włączysz wbudowany baner Shopify (Ustawienia → Prywatność klientów),
+  wyłącz ten w Ustawienia motywu → Cookies, żeby nie było dwóch banerów.
+{%- endcomment -%}
+<div id="CookieBanner" class="cookie" role="dialog" aria-modal="false" aria-labelledby="CookieTitle">
+  <h2 id="CookieTitle">{{ 'cookies.title' | t }}</h2>
+  <p>
+    {{ 'cookies.text' | t }}
+    {%- assign cookies_page = pages['polityka-cookies'] -%}
+    {%- if cookies_page != empty and cookies_page.title != blank -%} <a href="{{ cookies_page.url }}">{{ 'cookies.more' | t }}</a>{%- elsif shop.privacy_policy -%} <a href="{{ shop.privacy_policy.url }}">{{ 'cookies.more' | t }}</a>{%- endif -%}
+  </p>
+  <div class="cookie__prefs">
+    <label class="check"><input type="checkbox" checked disabled><span><strong>{{ 'cookies.necessary' | t }}</strong><small>{{ 'cookies.necessary_info' | t }}</small></span></label>
+    <label class="check"><input type="checkbox" id="ConsentPreferences"><span><strong>{{ 'cookies.preferences' | t }}</strong><small>{{ 'cookies.preferences_info' | t }}</small></span></label>
+    <label class="check"><input type="checkbox" id="ConsentAnalytics"><span><strong>{{ 'cookies.analytics' | t }}</strong><small>{{ 'cookies.analytics_info' | t }}</small></span></label>
+    <label class="check"><input type="checkbox" id="ConsentMarketing"><span><strong>{{ 'cookies.marketing' | t }}</strong><small>{{ 'cookies.marketing_info' | t }}</small></span></label>
+    <button type="button" class="btn btn--ghost btn--block" data-consent="save">{{ 'cookies.save' | t }}</button>
+  </div>
+  <div class="cookie__actions">
+    <button type="button" class="btn btn--ghost" data-consent="none">{{ 'cookies.reject' | t }}</button>
+    <button type="button" class="btn" data-consent="all">{{ 'cookies.accept' | t }}</button>
+    <button type="button" class="linklike btn--wide" style="font-size:12px;text-decoration:underline;padding:6px 0" data-consent="prefs">{{ 'cookies.customize' | t }}</button>
+  </div>
+</div>

@@ -1,0 +1,153 @@
+<!doctype html>
+<html class="no-js" lang="{{ request.locale.iso_code }}">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#0a0a0b">
+    <link rel="canonical" href="{{ canonical_url }}">
+    {%- if settings.favicon != blank -%}
+      <link rel="icon" type="image/png" href="{{ settings.favicon | image_url: width: 64, height: 64 }}">
+    {%- endif -%}
+
+    {%- liquid
+      assign title_suffix = ' | ' | append: shop.name
+      assign meta_title = page_title
+      if current_tags
+        assign tags_label = current_tags | join: ', '
+        assign meta_title = meta_title | append: ' – ' | append: tags_label
+      endif
+      if current_page != 1
+        assign page_label = 'general.page' | t: page: current_page
+        assign meta_title = meta_title | append: ' – ' | append: page_label
+      endif
+      unless page_title contains shop.name
+        assign meta_title = meta_title | append: title_suffix
+      endunless
+    -%}
+    <title>{{ meta_title }}</title>
+    {%- if page_description -%}
+      <meta name="description" content="{{ page_description | escape }}">
+    {%- endif -%}
+    {%- if request.page_type == 'search' or template.suffix == 'noindex' -%}
+      <meta name="robots" content="noindex,follow">
+    {%- endif -%}
+    {% render 'meta-tags' %}
+
+    {%- comment -%} Decyzja o intro zanim cokolwiek się narysuje – bez "mrugnięcia" strony. {%- endcomment -%}
+    <script>
+      (function () {
+        var mode = {{ settings.intro_mode | json }};
+        var isHome = {{ request.page_type | json }} === 'index';
+        var onlyHome = {{ settings.intro_home_only | json }};
+        var editor = {{ request.design_mode | json }};
+        try {
+          if (mode === 'off' || editor || (onlyHome && !isHome) || /[?&]nointro\b/.test(location.search)) return;
+          if (mode === 'session' && sessionStorage.getItem('mozo-intro-seen')) return;
+          document.documentElement.classList.add('intro-active');
+        } catch (e) {}
+      })();
+    </script>
+
+    {%- liquid
+      assign body_font = settings.type_body_font
+      assign heading_font = settings.type_heading_font
+      assign heading_bold = heading_font | font_modify: 'weight', 'bolder'
+      assign body_bold = body_font | font_modify: 'weight', 'bold'
+    -%}
+    <style>
+      {{ body_font | font_face: font_display: 'swap' }}
+      {%- if body_bold -%}{{ body_bold | font_face: font_display: 'swap' }}{%- endif -%}
+      {{ heading_font | font_face: font_display: 'swap' }}
+      {%- if heading_bold -%}{{ heading_bold | font_face: font_display: 'swap' }}{%- endif -%}
+      :root {
+        --font-body: {{ body_font.family }}, {{ body_font.fallback_families }};
+        --font-heading: {{ heading_font.family }}, {{ heading_font.fallback_families }};
+        --bg: {{ settings.color_background }};
+        --fg: {{ settings.color_text }};
+        --accent: {{ settings.color_accent }};
+      }
+    </style>
+    {{ 'mozo.css' | asset_url | stylesheet_tag: preload: true }}
+
+    <script>
+      window.Mozo = {
+        routes: {
+          root: {{ routes.root_url | json }},
+          cart_url: {{ routes.cart_url | json }},
+          cart_add_url: {{ routes.cart_add_url | json }},
+          cart_change_url: {{ routes.cart_change_url | json }},
+          predictive_search_url: {{ routes.predictive_search_url | json }}
+        },
+        currency: {{ cart.currency.iso_code | json }},
+        strings: {
+          addToCart: {{ 'products.add_to_cart' | t | json }},
+          soldOut: {{ 'products.sold_out' | t | json }},
+          unavailable: {{ 'products.unavailable' | t | json }},
+          cartError: {{ 'cart.error' | t | json }},
+          consentSaved: {{ 'cookies.saved' | t | json }}
+        }
+      };
+    </script>
+    <script src="{{ 'mozo.js' | asset_url }}" defer></script>
+    {%- if settings.intro_mode != 'off' -%}
+      <script src="{{ 'mozo-intro.js' | asset_url }}" defer></script>
+    {%- endif -%}
+
+    {%- comment -%} Dane strukturalne sklepu (Schema.org) {%- endcomment -%}
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": {{ shop.url | append: '/#organization' | json }},
+            "name": {{ shop.name | json }},
+            "url": {{ shop.url | json }}
+            {%- if settings.logo -%},"logo": {{ settings.logo | image_url: width: 600 | prepend: 'https:' | json }}{%- endif -%}
+            {%- liquid
+              assign same_as = ''
+              if settings.social_instagram != blank
+                assign same_as = same_as | append: settings.social_instagram | append: '|'
+              endif
+              if settings.social_tiktok != blank
+                assign same_as = same_as | append: settings.social_tiktok | append: '|'
+              endif
+              assign same_as = same_as | split: '|'
+            -%}
+            {%- if same_as.size > 0 -%},"sameAs": {{ same_as | json }}{%- endif -%}
+          },
+          {
+            "@type": "WebSite",
+            "@id": {{ shop.url | append: '/#website' | json }},
+            "url": {{ shop.url | json }},
+            "name": {{ shop.name | json }},
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": {{ shop.url | append: routes.search_url | append: '?q={search_term_string}' | json }},
+              "query-input": "required name=search_term_string"
+            }
+          }
+        ]
+      }
+    </script>
+
+    {{ content_for_header }}
+  </head>
+
+  <body class="template-{{ request.page_type | handle }}">
+    <a class="skip-link" href="#MainContent">{{ 'accessibility.skip_to_content' | t }}</a>
+    {%- if settings.intro_mode != 'off' -%}{% section 'mozo-intro' %}{%- endif -%}
+    {% section 'announcement-bar' %}
+    {% section 'header' %}
+
+    <main id="MainContent" class="main-content" role="main" tabindex="-1">
+      {{ content_for_layout }}
+    </main>
+
+    {% section 'footer' %}
+    {% section 'cart-drawer' %}
+    {%- if settings.cookie_banner -%}{% render 'cookie-banner' %}{%- endif -%}
+    <div id="Toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "sections": {
+    "main": {
+      "type": "main-product",
+      "blocks": {
+        "t1": { "type": "trust", "settings": { "icon": "shipping", "text": "Wysyłka w 1–3 dni robocze" } },
+        "t2": { "type": "trust", "settings": { "icon": "returns", "text": "14 dni na odstąpienie od umowy" } },
+        "t3": { "type": "trust", "settings": { "icon": "lock", "text": "Bezpieczna płatność: BLIK, karta, Apple Pay" } }
+      },
+      "block_order": ["t1", "t2", "t3"],
+      "settings": {}
+    },
+    "recommendations": { "type": "product-recommendations", "settings": {} }
+  },
+  "order": ["main", "recommendations"]
+}

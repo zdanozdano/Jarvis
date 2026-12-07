@@ -1,0 +1,19 @@
+<div class="page-narrow" style="padding-bottom:80px">
+  <div class="page-hero">
+    <a class="link-arrow" href="{{ routes.account_url }}">{{ 'customer.account.back' | t }}</a>
+    <h1>{{ 'customer.addresses.title' | t }}</h1>
+  </div>
+  {%- paginate customer.addresses by 10 -%}
+    {%- for address in customer.addresses -%}
+      <details style="border-bottom:1px solid var(--line);padding:14px 0">
+        <summary style="cursor:pointer">{% if address == customer.default_address %}<span class="badge">{{ 'customer.addresses.default' | t }}</span> {% endif %}{{ address.name }} – {{ address.city }}</summary>
+        {{ address | format_address }}
+        {% render 'address-form', address: address %}
+        <form method="post" action="{{ routes.account_addresses_url }}/{{ address.id }}" style="margin-top:10px"><input type="hidden" name="_method" value="delete"><button class="btn btn--ghost" type="submit" onclick="return confirm({{ 'customer.addresses.confirm_delete' | t | json | escape }})">{{ 'customer.addresses.delete' | t }}</button></form>
+      </details>
+    {%- endfor -%}
+    {%- if paginate.pages > 1 -%}<div class="pagination">{{ paginate | default_pagination }}</div>{%- endif -%}
+  {%- endpaginate -%}
+  <h2 style="font-size:20px;margin-top:40px">{{ 'customer.addresses.add' | t }}</h2>
+  {% render 'address-form', address: customer.new_address %}
+</div>
