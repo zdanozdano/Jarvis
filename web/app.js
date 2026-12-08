@@ -394,6 +394,7 @@ else showLogin();
     };
     rec.onerror = (ev) => {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') typeOut('🎤 Zezwól przeglądarce na mikrofon (ikonka kłódki przy adresie strony) i spróbuj jeszcze raz.');
+      else if (ev.error === 'network') typeOut('🎤 Ta przeglądarka nie obsługuje rozpoznawania mowy (np. Brave). Otwórz Jarvisa w Chrome albo Edge.');
     };
     rec.onend = () => { rec = null; btn.classList.remove('dock__mic--on'); btn.setAttribute('aria-label', 'Mów do Jarvisa'); input.focus(); };
     rec.start();
@@ -416,10 +417,14 @@ else showLogin();
 
   const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
   // „Jarvis” bywa rozpoznawany różnie – łapiemy najczęstsze warianty
-  const WAKE = /\b(jarvis\w*|jarwis\w*|dzarvis\w*|dzarwis\w*|czarvis\w*|jervis\w*|darvis\w*|darwis\w*|jarvi|garvis\w*)\b/;
+  // np. Jarvis, Jarwis, Jaruś, Dżarwis, Czarwis, Jervis, Garvis, „jar vis”
+  const WAKE = /\b(?:j|dz|dzj|cz|g|d)?[ae]r\s?(?:v|w|u|f)\w*/;
+  const isWake = (w) => WAKE.test(w) && !/^(jarmark|darmo|czarn|garnek|jaruzel)/.test(w);
   const GREET = /^(czesc|hej|hejka|siema|elo|halo|dzien dobry|dobry wieczor|ok|okej|sluchaj|no)[\s,!.]*/;
 
-  let on = false, rec = null, speaking = false, busy = false, followUntil = 0, awaitingCmd = false;
+  let on = false, rec = null, speaking = false, busy = false, followUntil = 0, awaitingCmd = false, netErrors = 0;
+  const NO_SR = '🎤 Ta przeglądarka nie obsługuje rozpoznawania mowy (np. Brave ją blokuje). Otwórz Jarvisa w Google Chrome albo Microsoft Edge – tam „Cześć Jarvis” działa.';
+  const isBrave = Boolean(navigator.brave);
   const heard = $('wakeHeard');
   const label = $('wakeLabel');
   const status = (t) => { $('orbState').textContent = t; };
@@ -479,11 +484,11 @@ else showLogin();
   function onFinal(raw) {
     const t = fold(raw).trim();
     if (!t || busy) return;
-    const m = WAKE.exec(t);
+    const m = t.split(/\s+/).some(isWake);
     if (m) {
       // tekst po „Jarvis” = polecenie (oryginalna pisownia z polskimi znakami)
       const words = raw.trim().split(/\s+/);
-      const idx = fold(raw).trim().split(/\s+/).findIndex((w) => WAKE.test(w));
+      const idx = fold(raw).trim().split(/\s+/).findIndex(isWake);
       const after = words.slice(idx + 1).join(' ').replace(/^[\s,.!?]+/, '');
       if (after.length > 2) return command(after);
       awaitingCmd = true;
@@ -506,15 +511,22 @@ else showLogin();
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const r = ev.results[i];
         if (r.isFinal) onFinal(r[0].transcript);
-        else if (WAKE.test(fold(r[0].transcript)) || awaitingCmd || Date.now() < followUntil) heard.textContent = `„${r[0].transcript.trim()}…”`;
+        else heard.textContent = `słyszę: „${r[0].transcript.trim()}…”`; // widać, że mikrofon działa
       }
     };
     rec.onerror = (ev) => {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
         setOn(false);
         typeOut('🎤 Zezwól przeglądarce na mikrofon (kłódka przy adresie strony) i włącz nasłuch jeszcze raz.');
+      } else if (ev.error === 'network') {
+        // Brave i niektóre przeglądarki blokują rozpoznawanie mowy – nie zapętlaj się po cichu
+        if (++netErrors >= 2) { setOn(false); typeOut(NO_SR); }
+      } else if (ev.error === 'audio-capture') {
+        setOn(false);
+        typeOut('🎤 Nie widzę mikrofonu. Sprawdź, czy jest podłączony i wybrany w ustawieniach systemu.');
       }
     };
+    rec.onstart = () => { netErrors = Math.min(netErrors, 1); };
     // Chrome sam kończy nasłuch po ciszy – wznawiamy, dopóki tryb jest włączony
     rec.onend = () => { rec = null; if (on && !speaking) setTimeout(startRec, 250); };
     try { rec.start(); } catch { rec = null; }
@@ -533,7 +545,9 @@ else showLogin();
   }
 
   btn.addEventListener('click', () => {
+    if (!on && isBrave) { typeOut(NO_SR); return; }
     if (!on) {
+      netErrors = 0;
       // pierwsze kliknięcie „odblokowuje” głos w przeglądarce
       speechSynthesis.speak(new SpeechSynthesisUtterance(''));
       setOn(true);
