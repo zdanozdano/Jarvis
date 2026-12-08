@@ -195,6 +195,37 @@ export function syncSummary(r) {
   return `GitHub zsynchronizowany – ${parts.join('; ')}.`;
 }
 
+const repoFullName = (store, repo) => (repo.includes('/')
+  ? repo
+  : Object.keys(store.state.github?.repos || {}).find((n) => n.split('/')[1].toLowerCase() === repo.toLowerCase()));
+
+/** Przegląd gałęzi i otwartych pull requestów (jedno repo albo wszystkie znane). */
+export async function branchesOverview(store, repo = '') {
+  if (!githubEnabled()) throw new Error('Brak GITHUB_TOKEN w ustawieniach serwera.');
+  const names = repo ? [repoFullName(store, repo)] : Object.keys(store.state.github?.repos || {});
+  if (!names.length || !names[0]) throw new Error(repo ? `Nie znam repozytorium „${repo}”.` : 'Brak projektów z GitHuba.');
+  const day = (d) => (d ? new Date(d).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' }) : '?');
+  const out = [];
+  for (const full of names) {
+    const [branches, pulls] = await Promise.all([
+      gh(`/repos/${full}/branches?per_page=50`).catch(() => []),
+      gh(`/repos/${full}/pulls?state=open&per_page=20`).catch(() => null),
+    ]);
+    const details = await Promise.all((branches || []).slice(0, 15).map((b) =>
+      gh(`/repos/${full}/commits/${encodeURIComponent(b.commit.sha)}`).then((c) => ({ name: b.name, date: c?.commit?.author?.date, msg: c?.commit?.message?.split('\n')[0] })).catch(() => ({ name: b.name }))));
+    details.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    out.push(`## ${full} – gałęzie: ${(branches || []).length}${(branches || []).length > 15 ? ' (pokazuję 15 najnowszych)' : ''}`);
+    for (const d of details) out.push(`- ${d.name} · ${day(d.date)} · ${(d.msg || '').slice(0, 100)}`);
+    if (pulls === null) out.push('Pull requesty: brak dostępu – token GitHuba potrzebuje uprawnienia „Pull requests: Read”.');
+    else if (pulls.length) {
+      out.push('Otwarte pull requesty:');
+      for (const pr of pulls) out.push(`- #${pr.number} ${pr.title}${pr.draft ? ' (szkic)' : ''} · ${pr.head?.ref} → ${pr.base?.ref} · ${day(pr.updated_at)} · ${pr.html_url}`);
+    } else out.push('Otwarte pull requesty: brak');
+    out.push('');
+  }
+  return out.join('\n');
+}
+
 /** Czyta jeden plik z repo (do głębszej analizy na prośbę szefa). */
 export async function readRepoFile(store, repo, path) {
   if (!githubEnabled()) throw new Error('Brak GITHUB_TOKEN w ustawieniach serwera.');

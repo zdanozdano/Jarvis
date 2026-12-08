@@ -7,7 +7,7 @@ import * as A from './actions.js';
 import { openTasks, upcoming, moneyStats, fmtWhen, money } from './jarvis.js';
 import { addDoc, getDoc, searchDocs, kbOverview, KB_TYPES } from './knowledge.js';
 import { delegateEnabled } from './claude-code.js';
-import { syncGithub, syncSummary, readRepoFile, githubEnabled } from './github.js';
+import { syncGithub, syncSummary, readRepoFile, githubEnabled, branchesOverview } from './github.js';
 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
 const EFFORT = process.env.ANTHROPIC_EFFORT || 'low';
@@ -131,6 +131,7 @@ export const TOOLS = [
     }),
   },
   { name: 'list_claude_code_tasks', description: 'Pokazuje ostatnie zlecenia wysłane do Claude Code (z linkami do sesji).', input_schema: obj({}) },
+  { name: 'github_branches', description: 'Przegląd gałęzi (z datą i opisem ostatniej zmiany) i otwartych pull requestów na GitHubie – dla jednego repo albo wszystkich (puste repo).', input_schema: obj({ repo: str('Nazwa repo albo pusty tekst = wszystkie') }) },
   { name: 'github_sync', description: 'Odświeża dokumenty o repozytoriach szefa z GitHuba (nowe, zmienione, usunięte).', input_schema: obj({}) },
   {
     name: 'github_read_file',
@@ -241,6 +242,8 @@ export async function runTool(name, input, store, now = new Date()) {
       if (!githubEnabled()) return 'GitHub nie jest podłączony (brak GITHUB_TOKEN na serwerze).';
       return syncSummary(await syncGithub(store, { now }));
     }
+    case 'github_branches':
+      return await branchesOverview(store, String(input.repo || '').trim());
     case 'github_read_file':
       return await readRepoFile(store, input.repo, input.path);
     case 'propose_deep_thinking': {

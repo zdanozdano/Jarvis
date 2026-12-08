@@ -119,3 +119,22 @@ test('GITHUB_ALIASES nadaje czytelną nazwę projektu', async () => {
   assert.equal(d.title, 'OVB – aplikacja wewnętrzna (CRM) (GitHub: stomatolog-x)');
   assert.match((await getDoc(store, d.id)).content, /^To repozytorium to: OVB/);
 });
+
+test('przegląd gałęzi i pull requestów', async () => {
+  const { branchesOverview } = await import('../server/github.js');
+  const store = new Store(new MemoryBackend());
+  await store.load();
+  fakeGithub(() => [repo('Jarvis', 'a')]);
+  await syncGithub(store);
+  _setFetch(async (url) => {
+    const json = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => JSON.stringify(b) });
+    if (url.includes('/branches')) return json([{ name: 'main', commit: { sha: 's1' } }, { name: 'claude/nowa', commit: { sha: 's2' } }]);
+    if (url.includes('/pulls')) return json([{ number: 7, title: 'Nowa funkcja', draft: true, head: { ref: 'claude/nowa' }, base: { ref: 'main' }, updated_at: '2026-12-08T10:00:00Z', html_url: 'https://github.com/szef/Jarvis/pull/7' }]);
+    if (url.includes('/commits/s2')) return json({ commit: { author: { date: '2026-12-08T10:00:00Z' }, message: 'dodaj formularz' } });
+    return json({ commit: { author: { date: '2026-12-01T10:00:00Z' }, message: 'start' } });
+  });
+  const out = await branchesOverview(store, 'Jarvis');
+  assert.match(out, /szef\/Jarvis – gałęzie: 2/);
+  assert.ok(out.indexOf('claude/nowa') < out.indexOf('- main'));
+  assert.match(out, /#7 Nowa funkcja \(szkic\)/);
+});
