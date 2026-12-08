@@ -42,6 +42,7 @@ export async function seedKnowledge(store, dir = KNOWLEDGE_DIR) {
     const text = await readFile(join(dir, f), 'utf8');
     const hash = createHash('sha1').update(text).digest('hex');
     const rec = s.seeds[f];
+    if (rec?.hidden) continue; // szef usunął ten dokument – nie przywracamy
     const exists = rec && (s.kb || []).some((d) => d.id === rec.docId);
     if (exists && rec.hash === hash) continue;
     const doc = parseSeedFile(f, text);
@@ -57,10 +58,18 @@ export async function seedKnowledge(store, dir = KNOWLEDGE_DIR) {
   }
   for (const f of Object.keys(s.seeds)) {
     if (files.includes(f)) continue;
-    await deleteDoc(store, s.seeds[f].docId);
+    if (!s.seeds[f].hidden) await deleteDoc(store, s.seeds[f].docId);
     delete s.seeds[f];
     res.removed.push(f);
   }
   if (res.added.length + res.updated.length + res.removed.length) store.save();
   return res;
+}
+
+/** Szef usunął dokument wbudowany – zapamiętaj, żeby nie wrócił przy następnym starcie. */
+export function hideSeedOfDoc(store, docId) {
+  const seeds = store.state.seeds || {};
+  const f = Object.keys(seeds).find((k) => seeds[k].docId === Number(docId));
+  if (f) seeds[f].hidden = true;
+  return f || null;
 }

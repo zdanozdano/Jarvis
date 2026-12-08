@@ -369,3 +369,36 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 
 if (pw) refresh().then(showApp, (e) => showLogin(e.status === 401 ? '' : e.message));
 else showLogin();
+
+/* ---------- Mikrofon: mówisz, tekst wpisuje się do paska ---------- */
+(() => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = $('mic');
+  if (!SR || !btn) return;
+  btn.hidden = false;
+  let rec = null;
+  const stop = () => { rec?.stop(); };
+  btn.addEventListener('click', () => {
+    if (rec) return stop();
+    const input = $('text');
+    const before = input.value ? input.value.trimEnd() + ' ' : '';
+    rec = new SR();
+    rec.lang = 'pl-PL';
+    rec.interimResults = true;
+    rec.continuous = true;
+    rec.onresult = (ev) => {
+      let said = '';
+      for (const r of ev.results) said += r[0].transcript;
+      input.value = before + said.trim();
+    };
+    rec.onerror = (ev) => {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') typeOut('🎤 Zezwól przeglądarce na mikrofon (ikonka kłódki przy adresie strony) i spróbuj jeszcze raz.');
+    };
+    rec.onend = () => { rec = null; btn.classList.remove('dock__mic--on'); btn.setAttribute('aria-label', 'Mów do Jarvisa'); input.focus(); };
+    rec.start();
+    btn.classList.add('dock__mic--on');
+    btn.setAttribute('aria-label', 'Zatrzymaj nagrywanie');
+  });
+  // Wysłanie wiadomości kończy dyktowanie
+  $('cmd').addEventListener('submit', stop, true);
+})();

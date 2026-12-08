@@ -76,3 +76,32 @@ test('GitHub: filtr GITHUB_REPOS i błąd tokenu', async () => {
   await assert.rejects(syncGithub(store), /zły albo wygasły GITHUB_TOKEN/);
   assert.match(store.state.github.lastError, /GITHUB_TOKEN/);
 });
+
+test('usunięty projekt nie wraca przy synchronizacji, a przywrócony wraca', async () => {
+  const { hideRepoOfDoc, unhideRepo } = await import('../server/github.js');
+  const store = new Store(new MemoryBackend());
+  await store.load();
+  fakeGithub(() => [repo('Jarvis', 'a'), repo('ovb', 'b')]);
+  await syncGithub(store);
+  const doc = store.state.kb.find((d) => d.title === 'ovb (GitHub)');
+  assert.equal(hideRepoOfDoc(store, doc.id), 'szef/ovb');
+  const { deleteDoc } = await import('../server/knowledge.js');
+  await deleteDoc(store, doc.id);
+  let r = await syncGithub(store);
+  assert.deepEqual(r.added, []);
+  assert.ok(!store.state.kb.some((d) => d.title === 'ovb (GitHub)'));
+  unhideRepo(store, 'szef/ovb');
+  r = await syncGithub(store);
+  assert.deepEqual(r.added, ['ovb']);
+});
+
+test('GITHUB_IGNORE usuwa i pomija wskazane repo', async () => {
+  const store = new Store(new MemoryBackend());
+  await store.load();
+  fakeGithub(() => [repo('Jarvis', 'a'), repo('ovb', 'b')]);
+  await syncGithub(store);
+  process.env.GITHUB_IGNORE = 'ovb';
+  const r = await syncGithub(store);
+  delete process.env.GITHUB_IGNORE;
+  assert.deepEqual(r.removed, ['ovb']);
+});

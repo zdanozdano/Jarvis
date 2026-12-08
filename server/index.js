@@ -9,8 +9,8 @@ import * as KB from './knowledge.js';
 import { parseExpenseFile, importExpenses } from './importer.js';
 import { deleteItem, addNote, forget, completeTask } from './actions.js';
 import { brainEnabled } from './brain.js';
-import { seedKnowledge } from './seed.js';
-import { startGithubSync, syncGithub, syncSummary, githubStatus } from './github.js';
+import { seedKnowledge, hideSeedOfDoc } from './seed.js';
+import { startGithubSync, syncGithub, syncSummary, githubStatus, hideRepoOfDoc, unhideRepo } from './github.js';
 import { createBot } from './bot.js';
 import { startScheduler } from './scheduler.js';
 import { handle, openTasks, upcoming, expensesView, moneyStats } from './jarvis.js';
@@ -182,6 +182,9 @@ app.put('/api/kb/:id', auth, async (req, res) => {
   d ? res.json(d) : res.status(404).json({ error: 'Nie ma takiego dokumentu.' });
 });
 app.delete('/api/kb/:id', auth, async (req, res) => {
+  // projekt z GitHuba albo dokument wbudowany – zapamiętaj, żeby nie wrócił
+  hideRepoOfDoc(store, req.params.id);
+  hideSeedOfDoc(store, req.params.id);
   const d = await KB.deleteDoc(store, req.params.id);
   d ? res.json({ ok: true }) : res.status(404).json({ error: 'Nie ma takiego dokumentu.' });
 });
@@ -189,6 +192,11 @@ app.delete('/api/kb/:id', auth, async (req, res) => {
 // ---------- GitHub ----------
 
 app.get('/api/github', auth, (_req, res) => res.json(githubStatus(store.state)));
+app.post('/api/github/unhide', auth, async (req, res) => {
+  unhideRepo(store, req.body?.repo || '');
+  try { await syncGithub(store); } catch { /* błąd widać w statusie */ }
+  res.json(githubStatus(store.state));
+});
 app.post('/api/github/sync', auth, async (req, res) => {
   try {
     const r = await syncGithub(store, { force: Boolean(req.body?.force) });

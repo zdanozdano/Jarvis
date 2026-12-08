@@ -43,6 +43,30 @@ function wanted(repo) {
   return list.includes(repo.name.toLowerCase()) || list.includes(repo.full_name.toLowerCase());
 }
 
+// Repo ukryte przez szefa (usunięte w Bazie wiedzy) + GITHUB_IGNORE z ustawień serwera
+function hiddenSet(state) {
+  const env = (process.env.GITHUB_IGNORE || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return new Set([...env, ...(state.github?.hidden || []).map((x) => x.toLowerCase())]);
+}
+const isHidden = (set, repo) => set.has(repo.full_name.toLowerCase()) || set.has(repo.name.toLowerCase());
+
+/** Usunięcie dokumentu repo → repo trafia na listę ukrytych i nie wraca przy synchronizacji. */
+export function hideRepoOfDoc(store, docId) {
+  const g = store.state.github;
+  if (!g?.repos) return null;
+  const full = Object.keys(g.repos).find((n) => g.repos[n].docId === Number(docId));
+  if (!full) return null;
+  delete g.repos[full];
+  g.hidden = [...new Set([...(g.hidden || []), full])];
+  return full;
+}
+
+export function unhideRepo(store, full) {
+  const g = (store.state.github ||= { repos: {}, lastSync: null, lastError: null });
+  g.hidden = (g.hidden || []).filter((n) => n.toLowerCase() !== String(full).toLowerCase());
+  store.save();
+}
+
 export async function listRepos() {
   const repos = [];
   for (let page = 1; page <= 3 && repos.length < MAX_REPOS; page++) {
@@ -107,7 +131,8 @@ export async function syncGithub(store, { force = false, now = new Date() } = {}
   const known = s.github.repos;
   const result = { added: [], updated: [], removed: [], unchanged: 0 };
   try {
-    const repos = await listRepos();
+    const hidden = hiddenSet(s);
+    const repos = (await listRepos()).filter((r) => !isHidden(hidden, r));
     const seen = new Set();
     for (const repo of repos) {
       seen.add(repo.full_name);
@@ -177,6 +202,7 @@ export function githubStatus(state) {
     repos: Object.keys(g.repos || {}).length,
     lastSync: g.lastSync || null,
     lastError: g.lastError || null,
+    hidden: g.hidden || [],
   };
 }
 

@@ -172,6 +172,7 @@
               ? `GitHub: ${gh.repos} ${plural(gh.repos, 'projekt', 'projekty', 'projektów')} · odświeżone ${new Date(gh.lastSync).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · samo co 3 h`
               : 'GitHub podłączony – pierwsze wczytywanie za chwilę.'}</span>
         ${gh.enabled ? '<button class="btn-ghost" id="ghSync" type="button">Odśwież teraz</button>' : ''}
+        ${gh.hidden?.length ? `<details class="gh__hidden"><summary>Ukryte projekty · ${gh.hidden.length}</summary>${gh.hidden.map((n) => `<span class="gh__hid">${esc(n.split('/')[1] || n)} <button class="btn-ghost" type="button" data-unhide="${esc(n)}">Przywróć</button></span>`).join('')}</details>` : ''}
       </div>
       <div class="kb-bar">
         <input type="search" id="kbSearch" placeholder="Szukaj w bazie wiedzy…" autocomplete="off">
@@ -212,6 +213,7 @@
       const shown = items.filter((d) => !kbFilter || d.type === kbFilter);
       listEl.innerHTML = shown.length ? shown.map((d) => `
         <a class="kb-item" href="#/wiedza/${d.id}">
+          <button class="kb-item__del" type="button" data-kbdel="${d.id}" data-title="${esc(d.title)}" aria-label="Usuń ${esc(d.title)}" title="Usuń">×</button>
           <span class="kb-item__type">${esc(types[d.type] || d.type)}</span>
           <span class="kb-item__title">${esc(d.title)}</span>
           <span class="kb-item__preview">${esc(snippets ? d.snippet : d.preview)}</span>
@@ -219,6 +221,24 @@
         </a>`).join('') : `<p class="empty">${docs.length ? 'Nic tu nie pasuje.' : 'Baza jest pusta. Kliknij „+ Dodaj” i wklej pierwszy prompt albo wgraj pliki. Możesz też napisać do Jarvisa: „zapamiętaj ten prompt: …”.'}</p>`;
     };
     renderList(docs);
+    // Usuwanie prosto z listy (× w rogu karty)
+    listEl.onclick = async (ev) => {
+      const b = ev.target.closest('[data-kbdel]');
+      if (!b) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const gh = b.dataset.title.endsWith('(GitHub)');
+      if (!confirm(`Usunąć „${b.dataset.title}” z Jarvisa?${gh ? '\n\nProjekt nie wróci przy odświeżaniu GitHuba (przywrócisz go w karcie GitHub u góry).' : ''}`)) return;
+      await api(`/api/kb/${b.dataset.kbdel}`, null, 'DELETE');
+      toast('🗑️ Usunięte.');
+      wiedza(el);
+    };
+    el.querySelectorAll('[data-unhide]').forEach((b) => (b.onclick = async () => {
+      b.disabled = true;
+      b.textContent = 'Przywracam…';
+      await api('/api/github/unhide', { repo: b.dataset.unhide });
+      wiedza(el);
+    }));
 
     let t;
     el.querySelector('#kbSearch').oninput = (ev) => {
