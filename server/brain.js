@@ -10,7 +10,8 @@ import { syncGithub, syncSummary, readRepoFile, githubEnabled } from './github.j
 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
 const EFFORT = process.env.ANTHROPIC_EFFORT || 'low';
-const MAX_STEPS = 8;
+const MAX_STEPS = 12;
+let webEnabled = process.env.JARVIS_WEB !== 'off'; // wyszukiwarka i czytanie stron
 const HISTORY = 16; // tyle ostatnich wiadomości trafia do kontekstu
 
 export const brainEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY);
@@ -36,6 +37,8 @@ Działanie:
 - Korzystaj z sekcji „Pamięć”, żeby odpowiadać jak ktoś, kto zna szefa od dawna.
 - Baza wiedzy (sekcja „Baza wiedzy”) to prompty, skille, opisy aplikacji i dokumenty szefa. Gdy pytanie może ich dotyczyć, znajdź je (search_knowledge) i przeczytaj (read_knowledge), zanim odpowiesz. Gdy szef prosi o swój prompt – podaj jego treść dosłownie. Gdy przyśle dłuższy materiał do zapamiętania (prompt, instrukcję, opis), zapisz go narzędziem save_knowledge.
 - Projekty szefa z GitHuba są w bazie wiedzy jako dokumenty typu „projekt” (tytuł „nazwa (GitHub)”): opis, README, lista plików i ostatnie zmiany. Gdy pytanie dotyczy projektu, przeczytaj jego dokument; gdy potrzebujesz konkretnego pliku z kodu, użyj github_read_file. Gdy szef prosi o świeże dane z GitHuba, użyj github_sync.
+- Internet: masz wyszukiwarkę (web_search) i czytanie stron (web_fetch). Używaj ich zawsze, gdy odpowiedź zależy od aktualnych lub zewnętrznych danych: ceny, firmy, konkurencja, oferty pracy, przepisy, wydarzenia, dane kontaktowe firm, porównania. Szukaj po polsku i pod polski rynek (chyba że szef chce inaczej); przy ważnych sprawach sprawdź kilka źródeł i przeczytaj najlepsze strony, zamiast zgadywać ze skrótów wyników. Na końcu podaj 1–3 najważniejsze linki do źródeł. Jak czegoś nie znalazłeś – powiedz to wprost.
+- Badania i zlecenia na wynik (np. „szukaj pracowników do OVB”, „znajdź firmy na sprzedaż”): połącz wiedzę o projekcie szefa z bazy wiedzy z wyszukiwaniem w internecie i oddaj gotowy materiał do działania – konkretne miejsca, linki, gotowe teksty (ogłoszenie, wiadomość), następne kroki; zaproponuj zapisanie zadań i przypomnień. Dane osób prywatnych zbieraj tylko z publicznych, służbowych źródeł i tylko na potrzeby szefa (RODO).
 - Płatności, wysyłanie wiadomości do innych ludzi i inne nieodwracalne działania: nie masz do nich narzędzi – powiedz, co trzeba zrobić.
 - Nie zmyślaj danych, których nie masz; sprawdź je narzędziem.`;
 
@@ -47,6 +50,17 @@ const obj = (properties, required = Object.keys(properties)) => ({
 });
 const str = (description) => ({ type: 'string', description });
 const int = (description) => ({ type: 'integer', description });
+
+// Narzędzia po stronie Claude: wyszukiwarka i czytanie stron (płatne od użycia, stąd limity na jedną wiadomość).
+export const SERVER_TOOLS = [
+  {
+    type: 'web_search_20260318',
+    name: 'web_search',
+    max_uses: 8,
+    user_location: { type: 'approximate', country: 'PL', timezone: 'Europe/Warsaw' },
+  },
+  { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 6, max_content_tokens: 30000 },
+];
 
 export const TOOLS = [
   { name: 'add_task', description: 'Dodaje zadanie do listy szefa.', input_schema: obj({ text: str('Treść zadania') }) },
@@ -263,16 +277,26 @@ export async function think(store, now = new Date()) {
   let changed = false;
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    const response = await api.beta.messages.create({
+    const request = (withWeb) => api.beta.messages.create({
       model: MODEL,
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       output_config: { effort: EFFORT },
       system,
-      tools: TOOLS,
+      tools: withWeb ? [...TOOLS, ...SERVER_TOOLS] : TOOLS,
       messages,
     });
+    let response;
+    try {
+      response = await request(webEnabled);
+    } catch (e) {
+      // Gdy konto API nie ma włączonego internetu – Jarvis działa dalej bez niego
+      if (!webEnabled || !(e instanceof Anthropic.BadRequestError) || !/web_(search|fetch)/i.test(e.message)) throw e;
+      console.error('[brain] wyszukiwarka niedostępna, działam bez niej:', e.message);
+      webEnabled = false;
+      response = await request(false);
+    }
 
     if (response.stop_reason === 'refusal') {
       return { reply: 'Z tym nie mogę pomóc, szefie.', changed };

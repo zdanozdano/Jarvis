@@ -100,3 +100,25 @@ test('baza wiedzy: zapis, wyszukiwanie, odczyt przez narzędzia', async () => {
   assert.match(await runTool('read_knowledge', { id }, store, NOW), /hookiem/);
   assert.match(await runTool('search_knowledge', { query: 'zupełnie inne' }, store, NOW), /Nic nie znaleziono/);
 });
+
+test('mózg wysyła wyszukiwarkę, a gdy API jej nie przyjmie – działa bez niej', async () => {
+  const store = await freshStore();
+  const Anthropic = (await import('@anthropic-ai/sdk')).default;
+  const reqs = [];
+  _setClient({
+    beta: {
+      messages: {
+        create: async (req) => {
+          reqs.push(req);
+          if (req.tools.some((t) => t.name === 'web_search')) throw new Anthropic.BadRequestError(400, { error: { message: 'web_search is not enabled' } }, 'web_search is not enabled', new Headers());
+          return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] };
+        },
+      },
+    },
+  });
+  store.state.chat.push({ role: 'user', text: 'szukaj', at: new Date().toISOString() });
+  const r = await think(store);
+  assert.equal(r.reply, 'ok');
+  assert.ok(reqs[0].tools.some((t) => t.name === 'web_search'));
+  assert.ok(!reqs[1].tools.some((t) => t.name === 'web_search'));
+});
