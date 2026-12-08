@@ -74,3 +74,13 @@ test('harmonogram: gdy wysyłka się nie uda, przypomnienie czeka', async () => 
   await tick(store, async (t) => sent.push(t), plus(3));
   assert.equal(sent.length, 1);
 });
+
+test('historia rozmowy zapisuje kanał i trzyma do 300 wiadomości', async () => {
+  const { logChat, CHAT_LIMIT } = await import('../server/actions.js');
+  const store = { state: { chat: [] }, save() {} };
+  logChat(store, 'user', 'hej', new Date(), 'telegram');
+  assert.equal(store.state.chat[0].via, 'telegram');
+  for (let i = 0; i < CHAT_LIMIT + 20; i++) logChat(store, 'user', 'x' + i);
+  assert.equal(store.state.chat.length, CHAT_LIMIT);
+  assert.equal(store.state.chat.at(-1).via, 'web');
+});

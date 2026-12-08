@@ -140,6 +140,7 @@ app.post('/api/tasks/:id/done', auth, (req, res) => {
   t ? res.json(t) : res.status(404).json({ error: 'Nie ma takiego otwartego zadania.' });
 });
 
+app.get('/api/chat', auth, (_req, res) => res.json({ chat: store.state.chat || [] }));
 app.get('/api/notes', auth, (_req, res) => res.json({ notes: store.state.notes.slice().reverse() }));
 app.post('/api/notes', auth, (req, res) => {
   const text = String(req.body?.text || '').trim();

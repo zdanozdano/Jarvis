@@ -207,8 +207,6 @@ function typeOut(text) {
   const el = $('replyText');
   clearInterval(typing);
   $('reply').hidden = false;
-  clearTimeout(typeOut.hideTimer);
-  typeOut.hideTimer = setTimeout(() => { if (document.activeElement !== $('text')) hideReply(); }, 25000);
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = text; return; }
   let i = 0;
   el.textContent = '';
@@ -228,12 +226,14 @@ function setThinking(on) {
 
 async function send(text) {
   setThinking(true);
+  const inChat = route.page === 'rozmowa';
+  if (inChat) window.JarvisPages.rozmowaPending?.(text);
   const started = performance.now();
   try {
     const r = await api('/api/command', { text });
     // krótka pauza, żeby „myślenie” było widać
     await new Promise((res) => setTimeout(res, Math.max(0, 450 - (performance.now() - started))));
-    typeOut(r.reply);
+    if (!inChat) typeOut(r.reply);
     JarvisOrb.setState('pulse');
     await refresh();
     if (route.page !== 'centrum') showRoute();
@@ -248,6 +248,7 @@ function showRoute() {
   const [page = '', arg = null] = location.hash.replace(/^#\/?/, '').split('/');
   route.page = window.JarvisPages?.[page] ? page : 'centrum';
   route.arg = arg;
+  if (route.page === 'rozmowa' && !$('reply').hidden) hideReply();
   document.querySelectorAll('[data-page]').forEach((el) => (el.hidden = el.dataset.page !== route.page));
   document.querySelectorAll('[data-nav]').forEach((a) => a.dataset.nav === route.page ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const nav = document.querySelector(`[data-nav="${route.page}"]`);
@@ -351,7 +352,7 @@ document.addEventListener('click', (ev) => {
   input.focus();
 });
 
-// Zamykanie odpowiedzi: przycisk, Escape albo samo zniknięcie po chwili bezczynności
+// Zamykanie odpowiedzi: przycisk albo Escape (odpowiedź sama nie znika; cała historia jest w zakładce Rozmowa)
 const hideReply = () => { clearInterval(typing); $('reply').hidden = true; };
 $('replyClose').addEventListener('click', hideReply);
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') hideReply(); });

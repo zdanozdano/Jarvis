@@ -40,6 +40,7 @@
 
   <nav class="nav reveal" aria-label="Sekcje">
     <a href="#/" data-nav="centrum">Centrum</a>
+    <a href="#/rozmowa" data-nav="rozmowa">Rozmowa</a>
     <a href="#/wydatki" data-nav="wydatki">Wydatki</a>
     <a href="#/zadania" data-nav="zadania">Zadania</a>
     <a href="#/notatki" data-nav="notatki">Notatki</a>
@@ -106,6 +107,7 @@
   </main>
   </div>
 
+  <div class="page sub" data-page="rozmowa" hidden></div>
   <div class="page sub" data-page="wydatki" hidden></div>
   <div class="page sub" data-page="zadania" hidden></div>
   <div class="page sub" data-page="notatki" hidden></div>
@@ -119,6 +121,7 @@
     <span class="reply__from">Jarvis</span>
     <button class="reply__close" id="replyClose" type="button" aria-label="Zamknij odpowiedź">×</button>
     <p class="reply__text" id="replyText"></p>
+    <a class="reply__more" href="#/rozmowa">Cała rozmowa →</a>
   </div>
   <form class="dock__form" id="cmd">
     <span class="dock__spark" aria-hidden="true"></span>

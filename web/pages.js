@@ -308,5 +308,36 @@
     }));
   }
 
-  window.JarvisPages = { wydatki, zadania, notatki, wiedza, pamiec };
+  // ---------- Rozmowa ----------
+  let chatEl = null;
+  const bubble = (m) => `
+    <li class="msg msg--${m.role === 'user' ? 'me' : 'bot'}${m.pending ? ' msg--pending' : ''}">
+      <p class="msg__text">${m.pending && m.role !== 'user' ? '<span class="dots"><i></i><i></i><i></i></span>' : esc(m.text)}</p>
+      <small class="msg__meta">${m.at ? hhmm(new Date(m.at)) : ''}${m.via === 'telegram' ? ' · Telegram' : ''}</small>
+    </li>`;
+  async function rozmowa(el) {
+    chatEl = el;
+    const { chat } = await api('/api/chat');
+    const parts = [];
+    let last = '';
+    for (const m of chat) {
+      const d = new Date(m.at);
+      if (d.toDateString() !== last) { last = d.toDateString(); parts.push(`<li class="msg__day">${dayLabel(d)}</li>`); }
+      parts.push(bubble(m));
+    }
+    el.innerHTML = `
+      ${head('Rozmowa', 'Cała historia z Jarvisem – ze strony i z Telegrama. Nic tu nie znika.')}
+      <ol class="chat" id="chatList">${parts.length ? parts.join('') : `<li class="empty">Jeszcze nie rozmawialiście. Napisz coś w pasku na dole, np. <code data-try="Co mam dziś do zrobienia?">Co mam dziś do zrobienia?</code></li>`}</ol>`;
+    requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight }));
+  }
+  // Natychmiast pokazuje wysłaną wiadomość i „pisze…”, zanim przyjdzie odpowiedź
+  rozmowa.pending = (text) => {
+    const list = chatEl?.querySelector('#chatList');
+    if (!list) return;
+    list.querySelector('.empty')?.remove();
+    list.insertAdjacentHTML('beforeend', bubble({ role: 'user', text, at: new Date().toISOString(), pending: true }) + bubble({ role: 'assistant', pending: true }));
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+  };
+
+  window.JarvisPages = { rozmowa, wydatki, zadania, notatki, wiedza, pamiec, rozmowaPending: (t) => rozmowa.pending(t) };
 })();

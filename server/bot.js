@@ -38,7 +38,7 @@ export function createBot(token, store, { ownerId = process.env.TELEGRAM_OWNER_I
       store.save();
     }
     await ctx.replyWithChatAction('typing').catch(() => {});
-    const { reply } = await handle(ctx.message.text, store);
+    const { reply } = await handle(ctx.message.text, store, new Date(), { via: 'telegram' });
     // Telegram przyjmuje max 4096 znaków w wiadomości
     for (let i = 0; i < reply.length; i += 4000) await ctx.reply(reply.slice(i, i + 4000));
   });

@@ -95,10 +95,12 @@ export function forget(store, id) {
 
 // ---------- Historia rozmowy (kontekst dla AI) ----------
 
-export function logChat(store, role, text, now = new Date()) {
+export const CHAT_LIMIT = 300; // tyle wiadomości trzymamy (widać je w zakładce Rozmowa)
+
+export function logChat(store, role, text, now = new Date(), via = 'web') {
   const s = store.state;
   s.chat ||= [];
-  s.chat.push({ role, text: String(text).slice(0, 4000), at: iso(now) });
-  if (s.chat.length > 60) s.chat.splice(0, s.chat.length - 60);
+  s.chat.push({ role, text: String(text).slice(0, 4000), at: iso(now), via });
+  if (s.chat.length > CHAT_LIMIT) s.chat.splice(0, s.chat.length - CHAT_LIMIT);
   store.save();
 }

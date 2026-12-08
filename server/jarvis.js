@@ -136,19 +136,19 @@ export function eveningSummary(state, now = new Date()) {
  * - wszystko inne → mózg AI (jeśli jest klucz), inaczej podpowiedź z /pomoc
  * Komendę /start obsługuje bot (potrzebuje danych z Telegrama).
  */
-export async function handle(text, store, now = new Date(), { useBrain = brainEnabled() } = {}) {
+export async function handle(text, store, now = new Date(), { useBrain = brainEnabled(), via = 'web' } = {}) {
   const cmd = parse(text, now);
   if (cmd.type === 'command') return handleRules(cmd, store, now);
 
   const ruleHit = cmd.type !== 'unknown' && !cmd.error;
   if (ruleHit || !useBrain) {
     const result = handleRules(cmd, store, now);
-    logChat(store, 'user', text, now);
-    logChat(store, 'assistant', result.reply, now);
+    logChat(store, 'user', text, now, via);
+    logChat(store, 'assistant', result.reply, now, via);
     return result;
   }
 
-  logChat(store, 'user', text, now);
+  logChat(store, 'user', text, now, via);
   let result;
   try {
     result = await think(store, now);
@@ -156,7 +156,7 @@ export async function handle(text, store, now = new Date(), { useBrain = brainEn
     console.error('[brain]', e?.status ?? '', e?.message ?? e);
     result = { reply: `${describeError(e)}\n\n${cmd.error || 'Proste polecenia nadal działają – wpisz /pomoc.'}` };
   }
-  logChat(store, 'assistant', result.reply, now);
+  logChat(store, 'assistant', result.reply, now, via);
   return result;
 }
 
