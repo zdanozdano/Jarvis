@@ -224,19 +224,20 @@ function setThinking(on) {
   JarvisOrb.setState(on ? 'think' : 'idle');
 }
 
-async function send(text) {
+async function send(text, via = 'web') {
   setThinking(true);
   const inChat = route.page === 'rozmowa';
   if (inChat) window.JarvisPages.rozmowaPending?.(text);
   const started = performance.now();
   try {
-    const r = await api('/api/command', { text });
+    const r = await api('/api/command', { text, via });
     // krótka pauza, żeby „myślenie” było widać
     await new Promise((res) => setTimeout(res, Math.max(0, 450 - (performance.now() - started))));
     if (!inChat) typeOut(r.reply);
     JarvisOrb.setState('pulse');
     await refresh();
     if (route.page !== 'centrum') showRoute();
+    return r.reply;
   } finally {
     setThinking(false);
   }
@@ -401,4 +402,145 @@ else showLogin();
   });
   // Wysłanie wiadomości kończy dyktowanie
   $('cmd').addEventListener('submit', stop, true);
+})();
+
+/* ---------- „Cześć Jarvis”: nasłuch, rozmowa głosem i odpowiedź na głos ----------
+   Działa w przeglądarce (Chrome/Edge na komputerze, Chrome na Androidzie), za darmo.
+   Słowo-klucz „Jarvis” (cześć/hej Jarvis …) → polecenie → odpowiedź czytana na głos.
+   Przez 10 s po odpowiedzi można mówić dalej bez „Jarvis”. */
+(() => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = $('wake');
+  if (!SR || !btn || !window.speechSynthesis) return;
+  btn.hidden = false;
+
+  const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+  // „Jarvis” bywa rozpoznawany różnie – łapiemy najczęstsze warianty
+  const WAKE = /\b(jarvis\w*|jarwis\w*|dzarvis\w*|dzarwis\w*|czarvis\w*|jervis\w*|darvis\w*|darwis\w*|jarvi|garvis\w*)\b/;
+  const GREET = /^(czesc|hej|hejka|siema|elo|halo|dzien dobry|dobry wieczor|ok|okej|sluchaj|no)[\s,!.]*/;
+
+  let on = false, rec = null, speaking = false, busy = false, followUntil = 0, awaitingCmd = false;
+  const heard = $('wakeHeard');
+  const label = $('wakeLabel');
+  const status = (t) => { $('orbState').textContent = t; };
+
+  // Głos: najlepszy dostępny polski (Edge ma naturalne głosy „Online (Natural)”)
+  let voice = null;
+  const pickVoice = () => {
+    const pl = speechSynthesis.getVoices().filter((v) => /^pl/i.test(v.lang));
+    voice = pl.find((v) => /natural|online/i.test(v.name) && /marek/i.test(v.name))
+      || pl.find((v) => /natural|online/i.test(v.name))
+      || pl.find((v) => /google/i.test(v.name)) || pl[0] || null;
+  };
+  pickVoice();
+  speechSynthesis.onvoiceschanged = pickVoice;
+
+  const clean = (t) => String(t)
+    .split(/\n\s*\n\s*Szczegóły:/i)[0]
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+    .replace(/[*_#`>|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 900);
+
+  function speak(text) {
+    return new Promise((resolve) => {
+      const u = new SpeechSynthesisUtterance(clean(text) || 'Gotowe.');
+      u.lang = 'pl-PL';
+      if (voice) u.voice = voice;
+      u.rate = 1.05;
+      speaking = true;
+      stopRec(); // nie słuchamy samych siebie
+      status('Mówię');
+      JarvisOrb.setState('pulse');
+      const done = () => { speaking = false; status(on ? 'Nasłuch' : 'Słucham'); JarvisOrb.setState('idle'); resolve(); if (on) startRec(); };
+      u.onend = done;
+      u.onerror = done;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(u);
+    });
+  }
+
+  async function command(text) {
+    busy = true;
+    heard.textContent = `„${text}”`;
+    try {
+      const reply = await send(text, 'voice');
+      await speak(reply);
+      followUntil = Date.now() + 10000;
+    } catch (e) {
+      await speak('Coś poszło nie tak. ' + (e.message || ''));
+    } finally {
+      busy = false;
+    }
+  }
+
+  function onFinal(raw) {
+    const t = fold(raw).trim();
+    if (!t || busy) return;
+    const m = WAKE.exec(t);
+    if (m) {
+      // tekst po „Jarvis” = polecenie (oryginalna pisownia z polskimi znakami)
+      const words = raw.trim().split(/\s+/);
+      const idx = fold(raw).trim().split(/\s+/).findIndex((w) => WAKE.test(w));
+      const after = words.slice(idx + 1).join(' ').replace(/^[\s,.!?]+/, '');
+      if (after.length > 2) return command(after);
+      awaitingCmd = true;
+      followUntil = Date.now() + 10000;
+      return speak(GREET.test(t) || t.length <= 12 ? 'Cześć szefie, słucham.' : 'Słucham, szefie.');
+    }
+    if (awaitingCmd || Date.now() < followUntil) {
+      awaitingCmd = false;
+      return command(raw.trim());
+    }
+  }
+
+  function startRec() {
+    if (!on || speaking || rec) return;
+    rec = new SR();
+    rec.lang = 'pl-PL';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = (ev) => {
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const r = ev.results[i];
+        if (r.isFinal) onFinal(r[0].transcript);
+        else if (WAKE.test(fold(r[0].transcript)) || awaitingCmd || Date.now() < followUntil) heard.textContent = `„${r[0].transcript.trim()}…”`;
+      }
+    };
+    rec.onerror = (ev) => {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        setOn(false);
+        typeOut('🎤 Zezwól przeglądarce na mikrofon (kłódka przy adresie strony) i włącz nasłuch jeszcze raz.');
+      }
+    };
+    // Chrome sam kończy nasłuch po ciszy – wznawiamy, dopóki tryb jest włączony
+    rec.onend = () => { rec = null; if (on && !speaking) setTimeout(startRec, 250); };
+    try { rec.start(); } catch { rec = null; }
+  }
+  function stopRec() { const r = rec; rec = null; if (r) { r.onend = null; try { r.abort(); } catch { /* ok */ } } }
+
+  function setOn(v) {
+    on = v;
+    btn.setAttribute('aria-pressed', String(v));
+    btn.classList.toggle('wake--on', v);
+    label.textContent = v ? 'Nasłuch włączony' : 'Włącz „Cześć Jarvis”';
+    localStorage.setItem('jarvis_wake', v ? '1' : '');
+    status(v ? 'Nasłuch' : 'Słucham');
+    if (v) startRec();
+    else { stopRec(); speechSynthesis.cancel(); heard.textContent = ''; }
+  }
+
+  btn.addEventListener('click', () => {
+    if (!on) {
+      // pierwsze kliknięcie „odblokowuje” głos w przeglądarce
+      speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+      setOn(true);
+      speak('Nasłuch włączony. Powiedz: cześć Jarvis.');
+    } else setOn(false);
+  });
+  // Wznowienie po odświeżeniu strony (przeglądarka pamięta zgodę na mikrofon)
+  if (localStorage.getItem('jarvis_wake')) setTimeout(() => setOn(true), 1200);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && on && !rec && !speaking) startRec(); });
 })();

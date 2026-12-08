@@ -61,6 +61,11 @@
     <div class="hud__core reveal">
       <canvas class="orb orb--hero" data-orb aria-hidden="true"></canvas>
       <p class="orb__state"><i></i><span id="orbState">Słucham</span></p>
+      <button class="wake" id="wake" type="button" aria-pressed="false" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+        <span id="wakeLabel">Włącz „Cześć Jarvis”</span>
+      </button>
+      <p class="wake__heard" id="wakeHeard" aria-live="polite"></p>
     </div>
     <aside class="hud__right reveal" aria-label="Stan systemu">
       <p class="hud__label">System</p>

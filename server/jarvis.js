@@ -170,7 +170,7 @@ export async function handle(text, store, now = new Date(), { useBrain = brainEn
   logChat(store, 'user', text, now, via);
   let result;
   try {
-    result = await think(store, now, deep ? { effort: deep } : {});
+    result = await think(store, now, { ...(deep ? { effort: deep } : {}), via });
     if (deep) result = { ...result, reply: `${result.reply}\n\n🧠 (myślałem na poziomie: ${deep === 'max' ? 'maksymalnym' : 'wysokim'})` };
   } catch (e) {
     console.error('[brain]', e?.status ?? '', e?.message ?? e);

@@ -333,7 +333,7 @@
   const bubble = (m) => `
     <li class="msg msg--${m.role === 'user' ? 'me' : 'bot'}${m.pending ? ' msg--pending' : ''}">
       <p class="msg__text">${m.pending && m.role !== 'user' ? '<span class="dots"><i></i><i></i><i></i></span>' : esc(m.text)}</p>
-      <small class="msg__meta">${m.at ? hhmm(new Date(m.at)) : ''}${m.via === 'telegram' ? ' · Telegram' : ''}</small>
+      <small class="msg__meta">${m.at ? hhmm(new Date(m.at)) : ''}${m.via === 'telegram' ? ' · Telegram' : m.via === 'voice' ? ' · głos' : ''}</small>
     </li>`;
   async function rozmowa(el) {
     chatEl = el;

@@ -591,3 +591,17 @@ a.wordmark { text-decoration: none; }
 .dock__mic--on { color: #fff; background: var(--accent); border-color: var(--accent); animation: micPulse 1.2s ease-in-out infinite; }
 @keyframes micPulse { 0%, 100% { box-shadow: 0 0 0 0 oklch(62% 0.23 27 / 0.6); } 50% { box-shadow: 0 0 0 8px oklch(62% 0.23 27 / 0); } }
 .dock__mic[hidden] { display: none; }
+
+/* ---------- „Cześć Jarvis” ---------- */
+.wake {
+  display: inline-flex; align-items: center; gap: 8px; margin-top: var(--space-lg); padding: 8px 16px; border-radius: 999px;
+  border: 1px solid var(--line); background: transparent; color: var(--ink-3); cursor: pointer;
+  font-family: var(--font-hud); font-size: 0.6875rem; letter-spacing: 0.14em; text-transform: uppercase;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.wake[hidden] { display: none; }
+.wake svg { width: 16px; height: 16px; }
+.wake:hover { color: var(--ink); border-color: var(--teal); }
+.wake--on { color: var(--teal); border-color: var(--teal); box-shadow: 0 0 18px oklch(84% 0.13 172 / 0.25); }
+.wake--on svg { animation: blink 1.6s ease-in-out infinite; }
+.wake__heard { min-height: 1.4em; margin: var(--space-xs) 0 0; color: var(--ink-3); font-size: 0.875rem; font-style: italic; text-align: center; max-width: 36ch; }

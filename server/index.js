@@ -95,7 +95,8 @@ app.get('/api/state', auth, (_req, res) => {
 app.post('/api/command', auth, async (req, res) => {
   const text = String(req.body?.text || '').slice(0, 2000);
   if (!text.trim()) return res.status(400).json({ error: 'Pusty tekst.' });
-  res.json(await handle(text, store));
+  const via = req.body?.via === 'voice' ? 'voice' : 'web';
+  res.json(await handle(text, store, new Date(), { via }));
 });
 
 // ---------- Podstrony panelu ----------

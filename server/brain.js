@@ -306,13 +306,16 @@ function historyMessages(state) {
  * Rozmowa z mózgiem. Zwraca { reply, changed }.
  * Historia jest już zapisana w store (ostatnia wiadomość szefa również).
  */
-export async function think(store, now = new Date(), { effort = EFFORT } = {}) {
+export async function think(store, now = new Date(), { effort = EFFORT, via = 'web' } = {}) {
   const api = getClient();
   const messages = historyMessages(store.state);
   const system = [
     { type: 'text', text: PERSONA, cache_control: { type: 'ephemeral' } },
     { type: 'text', text: contextBlock(store.state, now) },
   ];
+  if (via === 'voice') {
+    system.push({ type: 'text', text: 'Kanał: rozmowa głosowa – szef mówi do Ciebie, a Twoja odpowiedź zostanie przeczytana na głos. Mów jak człowiek przez telefon: 1–4 krótkie zdania, bez list, nagłówków, linków, emoji i symboli. Najważniejsze najpierw. Gdy szczegółów jest dużo (linki, długie listy), powiedz krótko, że są na ekranie w rozmowie – i dopisz je po pustej linii na końcu, po słowie „Szczegóły:”.' });
+  }
   let changed = false;
 
   for (let step = 0; step < MAX_STEPS; step++) {
