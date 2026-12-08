@@ -6,6 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import * as A from './actions.js';
 import { openTasks, upcoming, moneyStats, fmtWhen, money } from './jarvis.js';
 import { addDoc, getDoc, searchDocs, kbOverview, KB_TYPES } from './knowledge.js';
+import { delegateEnabled } from './claude-code.js';
 import { syncGithub, syncSummary, readRepoFile, githubEnabled } from './github.js';
 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
@@ -40,6 +41,7 @@ Działanie:
 - Internet: masz wyszukiwarkę (web_search) i czytanie stron (web_fetch). Używaj ich zawsze, gdy odpowiedź zależy od aktualnych lub zewnętrznych danych: ceny, firmy, konkurencja, oferty pracy, przepisy, wydarzenia, dane kontaktowe firm, porównania. Szukaj po polsku i pod polski rynek (chyba że szef chce inaczej); przy ważnych sprawach sprawdź kilka źródeł i przeczytaj najlepsze strony, zamiast zgadywać ze skrótów wyników. Na końcu podaj 1–3 najważniejsze linki do źródeł. Jak czegoś nie znalazłeś – powiedz to wprost.
 - Badania i zlecenia na wynik (np. „szukaj pracowników do OVB”, „znajdź firmy na sprzedaż”): połącz wiedzę o projekcie szefa z bazy wiedzy z wyszukiwaniem w internecie i oddaj gotowy materiał do działania – konkretne miejsca, linki, gotowe teksty (ogłoszenie, wiadomość), następne kroki; zaproponuj zapisanie zadań i przypomnień. Dane osób prywatnych zbieraj tylko z publicznych, służbowych źródeł i tylko na potrzeby szefa (RODO).
 - Poziom myślenia: zwykle myślisz oszczędnie (tanio). Gdy zadanie jest trudne – większe badanie w internecie, plan, strategia, analiza z wieloma źródłami, ważna decyzja biznesowa, długi tekst – NIE wykonuj go od razu. Wywołaj propose_deep_thinking i zapytaj szefa krótko: „Rekomenduję przełączenie na [wysokie/maksymalne] myślenie, bo …. Koszt ok. [wysokie: 20 gr–1 zł / maksymalne: 1–3 zł] zamiast kilku groszy. Przełączyć? (tak/nie)”. Rekomenduj „wysokie” dla większości badań i planów, „maksymalne” tylko dla naprawdę złożonych, wieloetapowych spraw. Proste rzeczy (zadania, wydatki, przypomnienia, krótkie pytania) rób od razu, bez pytania. Gdy szef odmówi – zrób zadanie na zwykłym poziomie najlepiej, jak się da.
+- Programowanie: nie piszesz kodu sam. Gdy szef chce coś zbudować albo zmienić w projekcie (strona, aplikacja, poprawka, nowa funkcja), przygotuj zlecenie dla Claude Code: najpierw przeczytaj dokument projektu z bazy wiedzy, w razie potrzeby dopytaj o brakujące rzeczy, potem wywołaj propose_claude_code_task z kompletnym, samodzielnym zleceniem (Claude Code nie zna waszej rozmowy). Szef zatwierdza „tak” – wtedy wyśle się samo i dostanie link do sesji. Nigdy nie mów, że zlecenie zostało wysłane, zanim szef potwierdzi.
 - Płatności, wysyłanie wiadomości do innych ludzi i inne nieodwracalne działania: nie masz do nich narzędzi – powiedz, co trzeba zrobić.
 - Nie zmyślaj danych, których nie masz; sprawdź je narzędziem.`;
 
@@ -120,6 +122,15 @@ export const TOOLS = [
       reason: str('Krótkie uzasadnienie po polsku'),
     }),
   },
+  {
+    name: 'propose_claude_code_task',
+    description: 'Przygotowuje zlecenie programistyczne dla Claude Code w chmurze (budowa strony/aplikacji, poprawki w repo). Nic nie wysyła – zapisuje propozycję; zlecenie pójdzie dopiero, gdy szef odpowie „tak”.',
+    input_schema: obj({
+      repo: str('Nazwa repozytorium na GitHubie, np. „ovb” albo „Jarvis”'),
+      task: str('Pełne, samodzielne zlecenie po polsku: cel, kontekst, wymagania, wygląd/styl, co ma powstać, kryteria gotowości'),
+    }),
+  },
+  { name: 'list_claude_code_tasks', description: 'Pokazuje ostatnie zlecenia wysłane do Claude Code (z linkami do sesji).', input_schema: obj({}) },
   { name: 'github_sync', description: 'Odświeża dokumenty o repozytoriach szefa z GitHuba (nowe, zmienione, usunięte).', input_schema: obj({}) },
   {
     name: 'github_read_file',
@@ -236,6 +247,17 @@ export async function runTool(name, input, store, now = new Date()) {
       s.pendingDeep = { level: input.level === 'max' ? 'max' : 'high', reason: String(input.reason || ''), at: now.toISOString() };
       store.save();
       return 'Zapisane. Teraz zapytaj szefa, czy przełączyć (podaj rekomendację, uzasadnienie i orientacyjny koszt). Zadanie wykonasz po jego zgodzie.';
+    }
+    case 'propose_claude_code_task': {
+      if (!delegateEnabled()) throw new Error('Zlecanie pracy Claude Code nie jest jeszcze skonfigurowane (brak CLAUDE_ROUTINE_URL / CLAUDE_ROUTINE_TOKEN w Renderze).');
+      if (!String(input.task || '').trim()) throw new Error('Puste zlecenie.');
+      s.pendingDelegation = { repo: String(input.repo || '').trim(), task: String(input.task).trim(), at: now.toISOString() };
+      store.save();
+      return 'Zapisane jako propozycja (nic nie wysłano). Pokaż szefowi krótko: repozytorium i streszczenie zlecenia w 3–6 punktach, i zapytaj: „Wysłać do Claude Code? (tak/nie)”. Wyślę dopiero po jego „tak”.';
+    }
+    case 'list_claude_code_tasks': {
+      const list = (s.delegations || []).slice(-10).reverse();
+      return list.length ? list.map((d) => `${d.at.slice(0, 16).replace('T', ' ')} · ${d.repo || '?'} · ${d.task.slice(0, 120)}${d.url ? ` · ${d.url}` : ''}`).join('\n') : 'Nie było jeszcze zleceń.';
     }
     case 'update_settings': {
       const time = /^([01]\d|2[0-3]):[0-5]\d$/;

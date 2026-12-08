@@ -3,6 +3,7 @@
 
 import { parse } from '../shared/parser.js';
 import { brainEnabled, think, describeError } from './brain.js';
+import { fireRoutine, logDelegation } from './claude-code.js';
 import { logChat } from './actions.js';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -140,6 +141,24 @@ export async function handle(text, store, now = new Date(), { useBrain = brainEn
   const cmd = parse(text, now);
   if (cmd.type === 'command') return handleRules(cmd, store, now);
 
+  // Propozycje Jarvisa (zlecenie dla Claude Code, mocniejsze myślenie) dotyczą tylko najbliższej odpowiedzi szefa.
+  // O wysłaniu decyduje kod po wyraźnym „tak”, nie model.
+  const job = takeDelegationConsent(store, text, now);
+  const deep = takeDeepConsent(store, text, now);
+  if (job) {
+    logChat(store, 'user', text, now, via);
+    let reply;
+    try {
+      const r = await fireRoutine(job);
+      logDelegation(store, { repo: job.repo, task: job.task, url: r.url, sessionId: r.sessionId }, now);
+      reply = `🚀 Wysłane do Claude Code (${job.repo || 'repo do wskazania'}). Pracuje w chmurze na nowej gałęzi i otworzy pull request.${r.url ? `\n\nPodgląd na żywo: ${r.url}` : ''}`;
+    } catch (e) {
+      reply = `Nie udało się wysłać zlecenia: ${e.message}`;
+    }
+    logChat(store, 'assistant', reply, now, via);
+    return { reply, changed: true };
+  }
+
   const ruleHit = cmd.type !== 'unknown' && !cmd.error;
   if (ruleHit || !useBrain) {
     const result = handleRules(cmd, store, now);
@@ -149,8 +168,6 @@ export async function handle(text, store, now = new Date(), { useBrain = brainEn
   }
 
   logChat(store, 'user', text, now, via);
-  // Mocniejsze myślenie: Jarvis wcześniej zaproponował, szef odpowiada teraz „tak” / „nie”
-  const deep = takeDeepConsent(store, text, now);
   let result;
   try {
     result = await think(store, now, deep ? { effort: deep } : {});
@@ -249,7 +266,7 @@ function runCommand({ name, args }, store, now) {
   }
 }
 
-const YES = /^\s*(tak|ta|ok|okej|okey|dawaj|jasne|zgoda|przełącz|przelacz|leć|lec|rób|rob|yes|pewnie|no tak)(?=$|[\s,.!?])/i;
+const YES = /^\s*(tak|ta|ok|okej|okey|dawaj|jasne|zgoda|przełącz|przelacz|leć|lec|rób|rob|yes|pewnie|no tak|wyślij|wyslij|wysyłaj|wysylaj)(?=$|[\s,.!?])/i;
 
 /** Zwraca poziom (high/max), jeśli szef zgodził się na propozycję Jarvisa; propozycja ważna 30 min i tylko na jedną odpowiedź. */
 export function takeDeepConsent(store, text, now = new Date()) {
@@ -259,4 +276,14 @@ export function takeDeepConsent(store, text, now = new Date()) {
   store.save();
   const fresh = now - new Date(p.at) < 30 * 60 * 1000;
   return fresh && YES.test(text) ? p.level : null;
+}
+
+/** Zwraca zlecenie do wysłania, jeśli szef zgodził się na propozycję Jarvisa (ważna 30 min, jedna odpowiedź). */
+export function takeDelegationConsent(store, text, now = new Date()) {
+  const p = store.state.pendingDelegation;
+  if (!p) return null;
+  delete store.state.pendingDelegation;
+  store.save();
+  const fresh = now - new Date(p.at) < 30 * 60 * 1000;
+  return fresh && YES.test(text) ? p : null;
 }

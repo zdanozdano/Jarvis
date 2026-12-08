@@ -31,3 +31,7 @@ services:
         sync: false
       - key: GITHUB_REPOS
         sync: false
+      - key: CLAUDE_ROUTINE_URL
+        sync: false
+      - key: CLAUDE_ROUTINE_TOKEN
+        sync: false
