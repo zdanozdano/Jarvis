@@ -425,6 +425,16 @@ else showLogin();
   let on = false, rec = null, speaking = false, busy = false, followUntil = 0, awaitingCmd = false, netErrors = 0;
   const NO_SR = '🎤 Ta przeglądarka nie obsługuje rozpoznawania mowy (np. Brave ją blokuje). Otwórz Jarvisa w Google Chrome albo Microsoft Edge – tam „Cześć Jarvis” działa.';
   const isBrave = Boolean(navigator.brave);
+  const ua = navigator.userAgent;
+  const isSafari = /safari/i.test(ua) && !/chrome|crios|chromium|android|edg|fxios/i.test(ua);
+  // iPhone/iPad: Safari pozwala słuchać tylko po dotknięciu → tryb „dotknij i mów” (bez słowa „Jarvis”)
+  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let tapListening = false;
+  const setTapUi = (v) => {
+    btn.classList.toggle('wake--on', v);
+    label.textContent = v ? 'Słucham… mów' : 'Dotknij i mów do Jarvisa';
+    status(v ? 'Słucham' : 'Gotowy');
+  };
   const heard = $('wakeHeard');
   const label = $('wakeLabel');
   const status = (t) => { $('orbState').textContent = t; };
@@ -459,7 +469,7 @@ else showLogin();
       stopRec(); // nie słuchamy samych siebie
       status('Mówię');
       JarvisOrb.setState('pulse');
-      const done = () => { speaking = false; status(on ? 'Nasłuch' : 'Słucham'); JarvisOrb.setState('idle'); resolve(); if (on) startRec(); };
+      const done = () => { speaking = false; status(on ? 'Nasłuch' : isIOS ? 'Gotowy' : 'Słucham'); JarvisOrb.setState('idle'); resolve(); if (on) startRec(); };
       u.onend = done;
       u.onerror = done;
       speechSynthesis.cancel();
@@ -502,19 +512,37 @@ else showLogin();
   }
 
   function startRec() {
-    if (!on || speaking || rec) return;
-    rec = new SR();
+    if ((!on && !tapListening) || speaking || rec) return;
+    const r0 = new SR();
+    rec = r0;
     rec.lang = 'pl-PL';
-    rec.continuous = true;
+    // Safari nie radzi sobie z ciągłym nasłuchem – słuchamy zdanie po zdaniu i wznawiamy
+    rec.continuous = !isSafari;
     rec.interimResults = true;
+    const handled = new Set();
+    let silence = null;
+    const finalize = (i, text) => {
+      clearTimeout(silence);
+      if (handled.has(i) || rec !== r0) return;
+      handled.add(i);
+      if (tapListening) { tapListening = false; stopRec(); setTapUi(false); return command(text.trim()); }
+      onFinal(text);
+    };
     rec.onresult = (ev) => {
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const r = ev.results[i];
-        if (r.isFinal) onFinal(r[0].transcript);
-        else heard.textContent = `słyszę: „${r[0].transcript.trim()}…”`; // widać, że mikrofon działa
+        const text = r[0].transcript;
+        if (r.isFinal) finalize(i, text);
+        else {
+          heard.textContent = `słyszę: „${text.trim()}…”`; // widać, że mikrofon działa
+          // Safari często nie oznacza końca zdania – 1,3 s ciszy = koniec wypowiedzi
+          clearTimeout(silence);
+          silence = setTimeout(() => finalize(i, text), 1300);
+        }
       }
     };
     rec.onerror = (ev) => {
+      if (tapListening) { tapListening = false; setTapUi(false); }
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
         setOn(false);
         typeOut('🎤 Zezwól przeglądarce na mikrofon (kłódka przy adresie strony) i włącz nasłuch jeszcze raz.');
@@ -528,7 +556,11 @@ else showLogin();
     };
     rec.onstart = () => { netErrors = Math.min(netErrors, 1); };
     // Chrome sam kończy nasłuch po ciszy – wznawiamy, dopóki tryb jest włączony
-    rec.onend = () => { rec = null; if (on && !speaking) setTimeout(startRec, 250); };
+    rec.onend = () => {
+      if (rec === r0) rec = null;
+      if (tapListening) { tapListening = false; setTapUi(false); }
+      if (on && !speaking) setTimeout(startRec, 250);
+    };
     try { rec.start(); } catch { rec = null; }
   }
   function stopRec() { const r = rec; rec = null; if (r) { r.onend = null; try { r.abort(); } catch { /* ok */ } } }
@@ -544,8 +576,20 @@ else showLogin();
     else { stopRec(); speechSynthesis.cancel(); heard.textContent = ''; }
   }
 
+  if (isIOS) label.textContent = 'Dotknij i mów do Jarvisa';
   btn.addEventListener('click', () => {
     if (!on && isBrave) { typeOut(NO_SR); return; }
+    if (isIOS) {
+      // każde dotknięcie = jedno polecenie; odpowiedź czytana na głos
+      speechSynthesis.cancel();
+      speechSynthesis.speak(new SpeechSynthesisUtterance('')); // odblokowanie głosu w tym dotknięciu
+      if (tapListening) { tapListening = false; stopRec(); setTapUi(false); return; }
+      heard.textContent = '';
+      tapListening = true;
+      setTapUi(true);
+      startRec();
+      return;
+    }
     if (!on) {
       netErrors = 0;
       // pierwsze kliknięcie „odblokowuje” głos w przeglądarce
@@ -555,6 +599,6 @@ else showLogin();
     } else setOn(false);
   });
   // Wznowienie po odświeżeniu strony (przeglądarka pamięta zgodę na mikrofon)
-  if (localStorage.getItem('jarvis_wake')) setTimeout(() => setOn(true), 1200);
+  if (localStorage.getItem('jarvis_wake') && !isIOS) setTimeout(() => setOn(true), 1200);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && on && !rec && !speaking) startRec(); });
 })();
