@@ -227,7 +227,7 @@
       if (!b) return;
       ev.preventDefault();
       ev.stopPropagation();
-      const gh = b.dataset.title.endsWith('(GitHub)');
+      const gh = b.dataset.title.includes('(GitHub');
       if (!confirm(`Usunąć „${b.dataset.title}” z Jarvisa?${gh ? '\n\nProjekt nie wróci przy odświeżaniu GitHuba (przywrócisz go w karcie GitHub u góry).' : ''}`)) return;
       await api(`/api/kb/${b.dataset.kbdel}`, null, 'DELETE');
       toast('🗑️ Usunięte.');

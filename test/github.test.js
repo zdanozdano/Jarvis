@@ -105,3 +105,17 @@ test('GITHUB_IGNORE usuwa i pomija wskazane repo', async () => {
   delete process.env.GITHUB_IGNORE;
   assert.deepEqual(r.removed, ['ovb']);
 });
+
+test('GITHUB_ALIASES nadaje czytelną nazwę projektu', async () => {
+  const store = new Store(new MemoryBackend());
+  await store.load();
+  fakeGithub(() => [repo('stomatolog-x', 'a')]);
+  await syncGithub(store);
+  process.env.GITHUB_ALIASES = 'stomatolog-x=OVB – aplikacja wewnętrzna (CRM)';
+  const r = await syncGithub(store);
+  delete process.env.GITHUB_ALIASES;
+  assert.deepEqual(r.updated, ['stomatolog-x']);
+  const d = store.state.kb[0];
+  assert.equal(d.title, 'OVB – aplikacja wewnętrzna (CRM) (GitHub: stomatolog-x)');
+  assert.match((await getDoc(store, d.id)).content, /^To repozytorium to: OVB/);
+});

@@ -43,6 +43,17 @@ function wanted(repo) {
   return list.includes(repo.name.toLowerCase()) || list.includes(repo.full_name.toLowerCase());
 }
 
+// Czytelne nazwy dla repo o mylących nazwach: GITHUB_ALIASES="repo=Nazwa; repo2=Nazwa 2"
+function aliasFor(repo) {
+  for (const pair of (process.env.GITHUB_ALIASES || '').split(/[;\n]/)) {
+    const [k, ...v] = pair.split('=');
+    if (!k?.trim() || !v.length) continue;
+    const key = k.trim().toLowerCase();
+    if (key === repo.name.toLowerCase() || key === repo.full_name.toLowerCase()) return v.join('=').trim();
+  }
+  return '';
+}
+
 // Repo ukryte przez szefa (usunięte w Bazie wiedzy) + GITHUB_IGNORE z ustawień serwera
 function hiddenSet(state) {
   const env = (process.env.GITHUB_IGNORE || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -138,10 +149,12 @@ export async function syncGithub(store, { force = false, now = new Date() } = {}
       seen.add(repo.full_name);
       const rec = known[repo.full_name];
       const docExists = rec && (s.kb || []).some((d) => d.id === rec.docId);
-      if (!force && docExists && rec.pushedAt === repo.pushed_at) { result.unchanged++; continue; }
-      const content = await describeRepo(repo);
+      const alias = aliasFor(repo);
+      if (!force && docExists && rec.pushedAt === repo.pushed_at && (rec.alias || '') === alias) { result.unchanged++; continue; }
+      const described = await describeRepo(repo);
+      const content = alias ? `To repozytorium to: ${alias} (nazwa repo „${repo.name}” jest myląca).\n\n${described}` : described;
       const fields = {
-        title: `${repo.name} (GitHub)`,
+        title: alias ? `${alias} (GitHub: ${repo.name})` : `${repo.name} (GitHub)`,
         type: 'projekt',
         tags: ['github', repo.language, ...(repo.topics || [])].filter(Boolean),
         content,
@@ -154,7 +167,7 @@ export async function syncGithub(store, { force = false, now = new Date() } = {}
         known[repo.full_name] = { docId: d.id };
         result.added.push(repo.name);
       }
-      Object.assign(known[repo.full_name], { pushedAt: repo.pushed_at, syncedAt: now.toISOString() });
+      Object.assign(known[repo.full_name], { pushedAt: repo.pushed_at, syncedAt: now.toISOString(), alias });
     }
     for (const name of Object.keys(known)) {
       if (seen.has(name)) continue;
