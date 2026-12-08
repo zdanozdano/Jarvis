@@ -39,6 +39,7 @@ Działanie:
 - Projekty szefa z GitHuba są w bazie wiedzy jako dokumenty typu „projekt” (tytuł „nazwa (GitHub)”): opis, README, lista plików i ostatnie zmiany. Gdy pytanie dotyczy projektu, przeczytaj jego dokument; gdy potrzebujesz konkretnego pliku z kodu, użyj github_read_file. Gdy szef prosi o świeże dane z GitHuba, użyj github_sync.
 - Internet: masz wyszukiwarkę (web_search) i czytanie stron (web_fetch). Używaj ich zawsze, gdy odpowiedź zależy od aktualnych lub zewnętrznych danych: ceny, firmy, konkurencja, oferty pracy, przepisy, wydarzenia, dane kontaktowe firm, porównania. Szukaj po polsku i pod polski rynek (chyba że szef chce inaczej); przy ważnych sprawach sprawdź kilka źródeł i przeczytaj najlepsze strony, zamiast zgadywać ze skrótów wyników. Na końcu podaj 1–3 najważniejsze linki do źródeł. Jak czegoś nie znalazłeś – powiedz to wprost.
 - Badania i zlecenia na wynik (np. „szukaj pracowników do OVB”, „znajdź firmy na sprzedaż”): połącz wiedzę o projekcie szefa z bazy wiedzy z wyszukiwaniem w internecie i oddaj gotowy materiał do działania – konkretne miejsca, linki, gotowe teksty (ogłoszenie, wiadomość), następne kroki; zaproponuj zapisanie zadań i przypomnień. Dane osób prywatnych zbieraj tylko z publicznych, służbowych źródeł i tylko na potrzeby szefa (RODO).
+- Poziom myślenia: zwykle myślisz oszczędnie (tanio). Gdy zadanie jest trudne – większe badanie w internecie, plan, strategia, analiza z wieloma źródłami, ważna decyzja biznesowa, długi tekst – NIE wykonuj go od razu. Wywołaj propose_deep_thinking i zapytaj szefa krótko: „Rekomenduję przełączenie na [wysokie/maksymalne] myślenie, bo …. Koszt ok. [wysokie: 20 gr–1 zł / maksymalne: 1–3 zł] zamiast kilku groszy. Przełączyć? (tak/nie)”. Rekomenduj „wysokie” dla większości badań i planów, „maksymalne” tylko dla naprawdę złożonych, wieloetapowych spraw. Proste rzeczy (zadania, wydatki, przypomnienia, krótkie pytania) rób od razu, bez pytania. Gdy szef odmówi – zrób zadanie na zwykłym poziomie najlepiej, jak się da.
 - Płatności, wysyłanie wiadomości do innych ludzi i inne nieodwracalne działania: nie masz do nich narzędzi – powiedz, co trzeba zrobić.
 - Nie zmyślaj danych, których nie masz; sprawdź je narzędziem.`;
 
@@ -110,6 +111,14 @@ export const TOOLS = [
       },
       ['title', 'type', 'content'],
     ),
+  },
+  {
+    name: 'propose_deep_thinking',
+    description: 'Zapisuje propozycję przełączenia na mocniejsze myślenie dla bieżącego zadania. Po wywołaniu zapytaj szefa o zgodę (z rekomendacją i uzasadnieniem) i NIE wykonuj jeszcze zadania.',
+    input_schema: obj({
+      level: { type: 'string', enum: ['high', 'max'], description: 'high = wysokie (badania, plany, analizy); max = maksymalne (najtrudniejsze, wieloetapowe, kosztowne decyzje)' },
+      reason: str('Krótkie uzasadnienie po polsku'),
+    }),
   },
   { name: 'github_sync', description: 'Odświeża dokumenty o repozytoriach szefa z GitHuba (nowe, zmienione, usunięte).', input_schema: obj({}) },
   {
@@ -223,6 +232,11 @@ export async function runTool(name, input, store, now = new Date()) {
     }
     case 'github_read_file':
       return await readRepoFile(store, input.repo, input.path);
+    case 'propose_deep_thinking': {
+      s.pendingDeep = { level: input.level === 'max' ? 'max' : 'high', reason: String(input.reason || ''), at: now.toISOString() };
+      store.save();
+      return 'Zapisane. Teraz zapytaj szefa, czy przełączyć (podaj rekomendację, uzasadnienie i orientacyjny koszt). Zadanie wykonasz po jego zgodzie.';
+    }
     case 'update_settings': {
       const time = /^([01]\d|2[0-3]):[0-5]\d$/;
       for (const k of ['briefingTime', 'summaryTime']) {
@@ -267,7 +281,7 @@ function historyMessages(state) {
  * Rozmowa z mózgiem. Zwraca { reply, changed }.
  * Historia jest już zapisana w store (ostatnia wiadomość szefa również).
  */
-export async function think(store, now = new Date()) {
+export async function think(store, now = new Date(), { effort = EFFORT } = {}) {
   const api = getClient();
   const messages = historyMessages(store.state);
   const system = [
@@ -282,7 +296,7 @@ export async function think(store, now = new Date()) {
       max_tokens: 16000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      output_config: { effort: EFFORT },
+      output_config: { effort },
       system,
       tools: withWeb ? [...TOOLS, ...SERVER_TOOLS] : TOOLS,
       messages,

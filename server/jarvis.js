@@ -149,9 +149,12 @@ export async function handle(text, store, now = new Date(), { useBrain = brainEn
   }
 
   logChat(store, 'user', text, now, via);
+  // Mocniejsze myślenie: Jarvis wcześniej zaproponował, szef odpowiada teraz „tak” / „nie”
+  const deep = takeDeepConsent(store, text, now);
   let result;
   try {
-    result = await think(store, now);
+    result = await think(store, now, deep ? { effort: deep } : {});
+    if (deep) result = { ...result, reply: `${result.reply}\n\n🧠 (myślałem na poziomie: ${deep === 'max' ? 'maksymalnym' : 'wysokim'})` };
   } catch (e) {
     console.error('[brain]', e?.status ?? '', e?.message ?? e);
     result = { reply: `${describeError(e)}\n\n${cmd.error || 'Proste polecenia nadal działają – wpisz /pomoc.'}` };
@@ -244,4 +247,16 @@ function runCommand({ name, args }, store, now) {
     default:
       return { reply: `Nie znam komendy /${name}. Wpisz /pomoc.` };
   }
+}
+
+const YES = /^\s*(tak|ta|ok|okej|okey|dawaj|jasne|zgoda|przełącz|przelacz|leć|lec|rób|rob|yes|pewnie|no tak)(?=$|[\s,.!?])/i;
+
+/** Zwraca poziom (high/max), jeśli szef zgodził się na propozycję Jarvisa; propozycja ważna 30 min i tylko na jedną odpowiedź. */
+export function takeDeepConsent(store, text, now = new Date()) {
+  const p = store.state.pendingDeep;
+  if (!p) return null;
+  delete store.state.pendingDeep;
+  store.save();
+  const fresh = now - new Date(p.at) < 30 * 60 * 1000;
+  return fresh && YES.test(text) ? p.level : null;
 }

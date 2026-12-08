@@ -84,3 +84,15 @@ test('historia rozmowy zapisuje kanał i trzyma do 300 wiadomości', async () =>
   assert.equal(store.state.chat.length, CHAT_LIMIT);
   assert.equal(store.state.chat.at(-1).via, 'web');
 });
+
+test('mocniejsze myślenie tylko po zgodzie szefa i tylko raz', async () => {
+  const { takeDeepConsent } = await import('../server/jarvis.js');
+  const now = new Date('2026-12-08T20:00:00Z');
+  const store = { state: { pendingDeep: { level: 'high', reason: 'badanie', at: now.toISOString() } }, save() {} };
+  assert.equal(takeDeepConsent(store, 'tak, przełącz', now), 'high');
+  assert.equal(takeDeepConsent(store, 'tak', now), null); // zużyte
+  store.state.pendingDeep = { level: 'max', at: now.toISOString() };
+  assert.equal(takeDeepConsent(store, 'nie, zrób normalnie', now), null);
+  store.state.pendingDeep = { level: 'max', at: now.toISOString() };
+  assert.equal(takeDeepConsent(store, 'tak', new Date(now.getTime() + 31 * 60 * 1000)), null); // przeterminowane
+});
