@@ -480,7 +480,26 @@ document.addEventListener('keydown', (ev) => {
   }
 });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+
+/* ---------- Samoczynna aktualizacja ----------
+   Po wdrożeniu nowej wersji telefon (także ikonka na ekranie głównym) przeładowuje się sam,
+   gdy wracasz do Jarvisa – nie trzeba go zamykać. Nie przerywa pisania ani rozmowy głosowej. */
+(() => {
+  let mine = null;
+  const busy = () => $('text')?.value.trim() || $('dock')?.classList.contains('dock--busy') || $('wake')?.classList.contains('wake--on') || $('attList') && !$('attList').hidden;
+  const check = async () => {
+    try {
+      const r = await fetch('/api/version', { cache: 'no-store' });
+      const { version } = await r.json();
+      if (!mine) { mine = version; return; }
+      if (version && version !== mine && !busy()) location.reload();
+    } catch { /* brak sieci – sprawdzimy później */ }
+  };
+  check();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  setInterval(() => { if (!document.hidden) check(); }, 5 * 60 * 1000);
+})();
 
 if (pw) refresh().then(showApp, (e) => showLogin(e.status === 401 ? '' : e.message));
 else showLogin();

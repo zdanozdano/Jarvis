@@ -70,9 +70,13 @@ const app = express();
 app.use('/api/files', express.json({ limit: '15mb' }));
 app.use(express.json({ limit: '8mb' })); // duże pliki do bazy wiedzy i importu
 
+// Wersja aplikacji – telefon porównuje ją i sam się odświeża po wdrożeniu
+const VERSION = (process.env.RENDER_GIT_COMMIT || String(Date.now())).slice(0, 12);
+app.get('/api/version', (_req, res) => res.set('Cache-Control', 'no-store').json({ version: VERSION }));
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
+    version: VERSION,
     uptime: Math.round((Date.now() - startedAt) / 1000),
     store: store.backendName,
     bot: Boolean(tg),
@@ -288,7 +292,7 @@ app.get('/f/:id/:token/:name', async (req, res) => {
     res.send(buf);
   } catch (e) { res.status(500).send(e.message); }
 });
-app.use(express.static(join(ROOT, 'web')));
+app.use(express.static(join(ROOT, 'web'), { setHeaders: (res, path) => { if (/\.(html|js|css|webmanifest)$/.test(path)) res.set('Cache-Control', 'no-cache'); } }));
 
 const server = app.listen(PORT, (err) => {
   if (err) {
