@@ -607,6 +607,14 @@ else showLogin();
   let rec = null, speaking = false, busy = false, needTap = false, fails = 0;
   let buffer = '', session = '', woke = false;
   let silenceT = null, idleT = null;
+  // Chrome umie rozpoznawać mowę na komputerze (bez sieci) – zapas, gdy usługa Google nie odpowiada
+  let localOk = false, useLocal = false;
+  try {
+    SR.available?.({ langs: ['pl-PL'], processLocally: true }).then((a) => {
+      localOk = a === 'available';
+      if (a === 'downloadable') SR.install?.({ langs: ['pl-PL'], processLocally: true }).then((ok) => { localOk = Boolean(ok); }).catch(() => {});
+    }).catch(() => {});
+  } catch { /* stara przeglądarka */ }
   const said = () => `${buffer} ${session}`.replace(/\s+/g, ' ').trim();
 
   // Głos: najlepszy dostępny polski
@@ -638,34 +646,80 @@ else showLogin();
     if (!speaking && !busy) status(mode === 'talk' ? 'Słucham' : mode === 'wake' ? 'Nasłuch' : 'Gotowy');
   }
 
+  // Tekst dzielimy na krótkie kawałki: Chrome ucina dłuższe wypowiedzi po ok. 15 s
+  const chunks = (t) => {
+    const out = [];
+    for (const sentence of t.match(/[^.!?…]+[.!?…]*\s*/g) || [t]) {
+      let rest = sentence.trim();
+      while (rest.length > 180) {
+        let cut = rest.lastIndexOf(', ', 180);
+        if (cut < 60) cut = rest.lastIndexOf(' ', 180);
+        if (cut < 60) cut = 180;
+        out.push(rest.slice(0, cut + 1).trim());
+        rest = rest.slice(cut + 1).trim();
+      }
+      if (rest) out.push(rest);
+    }
+    return out.length ? out : ['Gotowe.'];
+  };
+  const isChromeDesktop = /chrome|chromium|edg/i.test(ua) && !/android|mobile/i.test(ua);
+  let speakId = 0;
+  let stopSpeaking = null;
+
   function speak(text) {
+    // poprzednia wypowiedź (jeśli trwa) kończy się od razu
+    if (stopSpeaking) { const prev = stopSpeaking; speakId++; prev(); }
     return new Promise((resolve) => {
       stopRec(); // nie słuchamy samych siebie
+      clearTimeout(silenceT);
       speaking = true;
       status('Mówię');
       JarvisOrb.setState('pulse');
-      const t = clean(text) || 'Gotowe.';
+      const id = ++speakId;
+      const parts = chunks(clean(text) || 'Gotowe.');
       let finished = false;
+      let keep = null;
       const done = () => {
         if (finished) return;
         finished = true;
+        stopSpeaking = null;
+        clearInterval(keep);
         speaking = false;
         JarvisOrb.setState('idle');
         ui();
         resolve();
         resume();
       };
-      const u = new SpeechSynthesisUtterance(t);
-      u.lang = 'pl-PL';
-      if (voice) u.voice = voice;
-      u.rate = 1.05;
-      u.onend = done;
-      u.onerror = done;
-      // iPhone czasem nie zgłasza końca mówienia – zabezpieczenie
-      setTimeout(done, 4000 + t.length * 90);
+      // Chrome na komputerze potrafi „zawiesić” mowę – co 10 s delikatnie ją budzimy
+      if (isChromeDesktop) keep = setInterval(() => { if (speechSynthesis.speaking && !speechSynthesis.paused) { speechSynthesis.pause(); speechSynthesis.resume(); } }, 10000);
+      stopSpeaking = done;
       speechSynthesis.cancel();
-      speechSynthesis.speak(u);
+      let i = 0;
+      const next = () => {
+        if (id !== speakId || finished) return;
+        if (i >= parts.length) return done();
+        const t = parts[i++];
+        const u = new SpeechSynthesisUtterance(t);
+        u.lang = 'pl-PL';
+        if (voice) u.voice = voice;
+        u.rate = 1.05;
+        let ended = false;
+        const end = () => { if (ended) return; ended = true; clearTimeout(guard); next(); };
+        u.onend = end;
+        u.onerror = (e) => { if (e.error !== 'interrupted' && e.error !== 'canceled') jarvisDiag('tts-error', e.error); end(); };
+        // gdy przeglądarka nie zgłosi końca kawałka – idziemy dalej sami
+        const guard = setTimeout(end, 3000 + t.length * 110);
+        speechSynthesis.speak(u);
+      };
+      next();
     });
+  }
+
+  // Przerwanie mówienia (np. stuknięcie przycisku) – od razu słucha dalej
+  function shutUp() {
+    speakId++;
+    speechSynthesis.cancel();
+    stopSpeaking?.();
   }
 
   function resume() {
@@ -693,6 +747,7 @@ else showLogin();
     // Safari źle znosi tryb ciągły – słucha zdanie po zdaniu, a my wznawiamy
     r.continuous = !isSafari;
     r.interimResults = true;
+    if (useLocal) { try { r.processLocally = true; } catch { /* brak wsparcia */ } }
     let gotResult = false;
     r.onresult = (ev) => {
       if (rec !== r) return;
@@ -710,8 +765,19 @@ else showLogin();
         if (mode === 'talk' && !gotResult && fails === 0 && isIOS) { needTap = true; ui(); return; }
         setMode('off');
         typeOut(isIOS && standalone ? NO_SR : '🎤 Zezwól na mikrofon i rozpoznawanie mowy (iPhone: Ustawienia → Safari → Mikrofon; komputer: kłódka przy adresie strony) i spróbuj jeszcze raz.');
-      } else if (ev.error === 'network' || ev.error === 'audio-capture' || ev.error === 'language-not-supported') {
-        if (++fails >= 2) { setMode('off'); typeOut(ev.error === 'audio-capture' ? '🎤 Nie widzę mikrofonu.' : NO_SR); }
+      } else if (ev.error === 'audio-capture') {
+        setMode('off');
+        typeOut('🎤 Nie widzę mikrofonu. Sprawdź, czy jest podłączony i wybrany w ustawieniach systemu.');
+      } else if (ev.error === 'network' || ev.error === 'language-not-supported') {
+        // Usługa rozpoznawania mowy (Google w Chrome) chwilowo nie odpowiada – ponawiamy z przerwą
+        fails++;
+        if (fails >= 2 && localOk) useLocal = true;
+        if (fails >= 6) {
+          setMode('off');
+          typeOut(navigator.brave ? NO_SR : '🎤 Rozpoznawanie mowy w tej przeglądarce przestało odpowiadać (to usługa Google w Chrome). Sprawdź internet i włącz rozmowę jeszcze raz – a w międzyczasie pisz w pasku.');
+        } else {
+          heard.textContent = `⚠️ rozpoznawanie mowy nie odpowiada – ponawiam (${fails}/5)…`;
+        }
       }
     };
     r.onend = () => {
@@ -719,7 +785,8 @@ else showLogin();
       rec = null;
       if (session) { buffer = `${buffer} ${session}`.trim(); session = ''; }
       if (mode === 'off' || speaking || busy || needTap) return;
-      setTimeout(startRec, 200);
+      // po błędach sieci czekamy coraz dłużej (0,3 s, 0,6 s, 1,2 s…), żeby nie zapchać usługi
+      setTimeout(startRec, fails ? Math.min(5000, 300 * 2 ** (fails - 1)) : 200);
     };
     try { r.start(); }
     catch (e) {
@@ -739,9 +806,13 @@ else showLogin();
     }
   }
 
+  let lastHeard = '';
   function onSpeech() {
     const t = said();
     if (!t || busy || speaking) return;
+    // ta sama treść drugi raz (Safari tak robi) nie przedłuża czekania
+    if (t === lastHeard) return;
+    lastHeard = t;
     heard.textContent = `słyszę: „${t.length > 140 ? '…' + t.slice(-140) : t}”`;
     if (mode === 'wake') {
       const words = t.split(/\s+/);
@@ -763,7 +834,7 @@ else showLogin();
   async function submit() {
     if (busy || speaking || mode !== 'talk') return;
     let t = said();
-    buffer = ''; session = '';
+    buffer = ''; session = ''; lastHeard = '';
     stopRec();
     if (woke) {
       // wszystko do słowa „Jarvis” włącznie to powitanie, nie polecenie
@@ -799,8 +870,8 @@ else showLogin();
     if (m === 'off') {
       clearTimeout(idleT);
       stopRec();
-      buffer = ''; session = ''; woke = false;
-      speechSynthesis.cancel();
+      buffer = ''; session = ''; woke = false; lastHeard = '';
+      shutUp();
       heard.textContent = '';
     }
     if (!isIOS) localStorage.setItem('jarvis_wake', m === 'off' ? '' : '1');
@@ -812,6 +883,7 @@ else showLogin();
     // dotknięcie „odblokowuje” mowę i mikrofon w Safari
     try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch { /* ok */ }
     if (needTap) { needTap = false; ui(); startRec(); return; }
+    if (speaking) { shutUp(); return; } // stuknięcie w trakcie mówienia = przerwij i słuchaj
     if (mode !== 'off') return setMode('off');
     fails = 0;
     if (isIOS) {
