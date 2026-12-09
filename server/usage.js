@@ -58,7 +58,7 @@ export function recordUsage(state, usage, model, now = new Date()) {
 export function setBalance(state, usd, now = new Date()) {
   const amount = usd === '' || usd == null ? NaN : Number(usd);
   if (!Number.isFinite(amount) || amount < 0 || amount > 100000) throw new Error('Podaj saldo w dolarach, np. 10 albo 4.75.');
-  state.credits = { balanceUsd: amount, setAt: now.toISOString(), totalAtSet: bucket(state).totalUsd };
+  state.credits = { balanceUsd: amount, setAt: now.toISOString(), totalAtSet: bucket(state).totalUsd, source: state.credits?.source };
   return state.credits;
 }
 

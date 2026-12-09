@@ -23,6 +23,15 @@ const startedAt = Date.now();
 
 const store = Store.fromEnv();
 await store.load();
+// Saldo kredytów ustawione z Rendera (CREDITS_BALANCE_USD) – stosowane raz na każdą nową wartość
+if (process.env.CREDITS_BALANCE_USD && store.state.credits?.source !== process.env.CREDITS_BALANCE_USD) {
+  try {
+    setBalance(store.state, process.env.CREDITS_BALANCE_USD.replace(',', '.'), new Date());
+    store.state.credits.source = process.env.CREDITS_BALANCE_USD;
+    store.save();
+    console.log(`[kredyty] saldo ustawione: ${store.state.credits.balanceUsd} $`);
+  } catch (e) { console.error('[kredyty]', e.message); }
+}
 console.log(`[store] dane: ${store.backendName}`);
 try {
   const seeded = await seedKnowledge(store);
