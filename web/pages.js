@@ -457,7 +457,8 @@
   let chatEl = null;
   const bubble = (m) => `
     <li class="msg msg--${m.role === 'user' ? 'me' : 'bot'}${m.pending ? ' msg--pending' : ''}">
-      <p class="msg__text">${m.pending && m.role !== 'user' ? '<span class="dots"><i></i><i></i><i></i></span>' : esc(m.text)}</p>
+      ${m.files?.length ? `<div class="msg__files">${m.files.map((f) => /^image\//.test(f.mime || '') && f.src ? `<a href="${esc(f.src)}" target="_blank" rel="noopener"><img src="${esc(f.src)}" alt="${esc(f.name)}" loading="lazy"></a>` : `<a class="msg__file" href="${esc(f.src || '#')}" target="_blank" rel="noopener">📄 ${esc(f.name)}</a>`).join('')}</div>` : ''}
+      <p class="msg__text">${m.pending && m.role !== 'user' ? '<span class="dots"><i></i><i></i><i></i></span>' : esc(/^\(wysłałem (załącznik|\d+ załączniki)\)$/.test(m.text) && m.files?.length ? '' : m.text)}</p>
       <small class="msg__meta">${m.at ? hhmm(new Date(m.at)) : ''}${m.via === 'telegram' ? ' · Telegram' : m.via === 'voice' ? ' · głos' : ''}</small>
     </li>`;
   async function rozmowa(el) {
@@ -476,13 +477,13 @@
     requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight }));
   }
   // Natychmiast pokazuje wysłaną wiadomość i „pisze…”, zanim przyjdzie odpowiedź
-  rozmowa.pending = (text) => {
+  rozmowa.pending = (text, files = []) => {
     const list = chatEl?.querySelector('#chatList');
     if (!list) return;
     list.querySelector('.empty')?.remove();
-    list.insertAdjacentHTML('beforeend', bubble({ role: 'user', text, at: new Date().toISOString(), pending: true }) + bubble({ role: 'assistant', pending: true }));
+    list.insertAdjacentHTML('beforeend', bubble({ role: 'user', text, files, at: new Date().toISOString(), pending: true }) + bubble({ role: 'assistant', pending: true }));
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   };
 
-  window.JarvisPages = { rozmowa, wydatki, zadania, notatki, wiedza, pamiec, kredyty, powiadomienia, rozmowaPending: (t) => rozmowa.pending(t) };
+  window.JarvisPages = { rozmowa, wydatki, zadania, notatki, wiedza, pamiec, kredyty, powiadomienia, rozmowaPending: (t, f) => rozmowa.pending(t, f) };
 })();

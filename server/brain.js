@@ -8,6 +8,7 @@ import { openTasks, upcoming, moneyStats, fmtWhen, money } from './jarvis.js';
 import { addDoc, getDoc, searchDocs, kbOverview, KB_TYPES } from './knowledge.js';
 import { delegateEnabled } from './claude-code.js';
 import { recordUsage, setBalance, creditsText } from './usage.js';
+import { findFile, contentBlocks, fileLabel } from './files.js';
 import { syncGithub, syncSummary, readRepoFile, githubEnabled, branchesOverview } from './github.js';
 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
@@ -43,6 +44,7 @@ Działanie:
 - Badania i zlecenia na wynik (np. „szukaj pracowników do OVB”, „znajdź firmy na sprzedaż”): połącz wiedzę o projekcie szefa z bazy wiedzy z wyszukiwaniem w internecie i oddaj gotowy materiał do działania – konkretne miejsca, linki, gotowe teksty (ogłoszenie, wiadomość), następne kroki; zaproponuj zapisanie zadań i przypomnień. Dane osób prywatnych zbieraj tylko z publicznych, służbowych źródeł i tylko na potrzeby szefa (RODO).
 - Kredyty: gdy szef pyta, ile zostało kredytów / ile wydałeś / na ile starczy – użyj credits_status. Gdy poda saldo z konsoli („mam 10 $”, „doładowałem do 25 dolarów”) – zapisz je przez set_credit_balance (w dolarach). Pełny podgląd jest w zakładce Kredyty w panelu.
 - Poziom myślenia: zwykle myślisz oszczędnie (tanio). Gdy zadanie jest trudne – większe badanie w internecie, plan, strategia, analiza z wieloma źródłami, ważna decyzja biznesowa, długi tekst – NIE wykonuj go od razu. Wywołaj propose_deep_thinking i zapytaj szefa krótko: „Rekomenduję przełączenie na [wysokie/maksymalne] myślenie, bo …. Koszt ok. [wysokie: 20 gr–1 zł / maksymalne: 1–3 zł] zamiast kilku groszy. Przełączyć? (tak/nie)”. Rekomenduj „wysokie” dla większości badań i planów, „maksymalne” tylko dla naprawdę złożonych, wieloetapowych spraw. Proste rzeczy (zadania, wydatki, przypomnienia, krótkie pytania) rób od razu, bez pytania. Gdy szef odmówi – zrób zadanie na zwykłym poziomie najlepiej, jak się da.
+- Załączniki: szef może wrzucać zdjęcia i pliki do rozmowy (widzisz je jako [załącznik id=…]). Oglądaj je uważnie i odnoś się do tego, co na nich jest. Gdy zlecasz pracę Claude Code, podaj ich id w polu files i opisz w zleceniu, co jest na każdym zdjęciu i do czego ma posłużyć (Claude Code dostanie linki do pobrania).
 - Programowanie: nie piszesz kodu sam. Gdy szef chce coś zbudować albo zmienić w projekcie (strona, aplikacja, poprawka, nowa funkcja), przygotuj zlecenie dla Claude Code: najpierw przeczytaj dokument projektu z bazy wiedzy, w razie potrzeby dopytaj o brakujące rzeczy, potem wywołaj propose_claude_code_task z kompletnym, samodzielnym zleceniem (Claude Code nie zna waszej rozmowy). Szef zatwierdza „tak” – wtedy wyśle się samo i dostanie link do sesji. Nigdy nie mów, że zlecenie zostało wysłane, zanim szef potwierdzi.
 - Płatności, wysyłanie wiadomości do innych ludzi i inne nieodwracalne działania: nie masz do nich narzędzi – powiedz, co trzeba zrobić.
 - Nie zmyślaj danych, których nie masz; sprawdź je narzędziem.`;
@@ -130,7 +132,8 @@ export const TOOLS = [
     input_schema: obj({
       repo: str('Nazwa repozytorium na GitHubie, np. „ovb” albo „Jarvis”'),
       task: str('Pełne, samodzielne zlecenie po polsku: cel, kontekst, wymagania, wygląd/styl, co ma powstać, kryteria gotowości'),
-    }),
+      files: { type: 'array', items: { type: 'integer' }, description: 'id załączników z rozmowy (zdjęcia/pliki), które Claude Code ma dostać' },
+    }, ['repo', 'task']),
   },
   { name: 'credits_status', description: 'Ile zostało kredytów Claude API, ile wydano dziś i w tym miesiącu, na ile dni starczy.', input_schema: obj({}) },
   { name: 'set_credit_balance', description: 'Zapisuje aktualne saldo konta Claude API (w dolarach), które szef widzi w konsoli. Od tej chwili Jarvis odlicza wydatki.', input_schema: obj({ usd: { type: 'number', description: 'Saldo w dolarach, np. 10 lub 4.75' } }, ['usd']) },
@@ -258,7 +261,8 @@ export async function runTool(name, input, store, now = new Date()) {
     case 'propose_claude_code_task': {
       if (!delegateEnabled()) throw new Error('Zlecanie pracy Claude Code nie jest jeszcze skonfigurowane (brak CLAUDE_ROUTINE_URL / CLAUDE_ROUTINE_TOKEN w Renderze).');
       if (!String(input.task || '').trim()) throw new Error('Puste zlecenie.');
-      s.pendingDelegation = { repo: String(input.repo || '').trim(), task: String(input.task).trim(), at: now.toISOString() };
+      const files = (Array.isArray(input.files) ? input.files : []).map(Number).filter((id) => findFile(s, id)).slice(0, 10);
+      s.pendingDelegation = { repo: String(input.repo || '').trim(), task: String(input.task).trim(), files, at: now.toISOString() };
       store.save();
       return 'Zapisane jako propozycja (nic nie wysłano). Pokaż szefowi krótko: repozytorium i streszczenie zlecenia w 3–6 punktach, i zapytaj: „Wysłać do Claude Code? (tak/nie)”. Wyślę dopiero po jego „tak”.';
     }
@@ -305,11 +309,19 @@ function contextBlock(state, now) {
   ].join('\n\n');
 }
 
-function historyMessages(state) {
+async function historyMessages(store) {
+  const state = store.state;
   const hist = (state.chat || []).slice(-HISTORY);
   // Pierwsza wiadomość musi być od użytkownika
   while (hist.length && hist[0].role !== 'user') hist.shift();
-  return hist.map((m) => ({ role: m.role, content: m.text }));
+  // Załączniki z 3 ostatnich wiadomości szefa idą w całości (obraz/PDF/tekst), starsze – jako opis
+  const withFiles = hist.filter((m) => m.role === 'user' && m.files?.length).slice(-3);
+  return Promise.all(hist.map(async (m) => {
+    const files = (m.files || []).map((id) => findFile(state, id)).filter(Boolean);
+    if (!files.length) return { role: m.role, content: m.text };
+    if (!withFiles.includes(m)) return { role: m.role, content: `${m.text}\n${files.map(fileLabel).join('\n')}` };
+    return { role: m.role, content: [...(await contentBlocks(store, files)), { type: 'text', text: m.text }] };
+  }));
 }
 
 /**
@@ -318,7 +330,7 @@ function historyMessages(state) {
  */
 export async function think(store, now = new Date(), { effort = EFFORT, via = 'web' } = {}) {
   const api = getClient();
-  const messages = historyMessages(store.state);
+  const messages = await historyMessages(store);
   const system = [
     { type: 'text', text: PERSONA, cache_control: { type: 'ephemeral' } },
     { type: 'text', text: contextBlock(store.state, now) },

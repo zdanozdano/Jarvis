@@ -30,16 +30,52 @@ function plural(n, one, few, many) {
   return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
 }
 
-async function api(path, body, method) {
-  const res = await fetch(path, {
-    method: method || (body ? 'POST' : 'GET'),
-    headers: { Authorization: 'Bearer ' + encodeURIComponent(pw), ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+async function api(path, body, method, { timeout = 120000, retry = true } = {}) {
+  const once = async () => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), timeout);
+    try {
+      return await fetch(path, {
+        method: method || (body ? 'POST' : 'GET'),
+        headers: { Authorization: 'Bearer ' + encodeURIComponent(pw), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctl.signal,
+      });
+    } finally { clearTimeout(t); }
+  };
+  let res;
+  try { res = await once(); }
+  catch (e) {
+    // brak sieci / serwer się budzi – jedna ponowna próba po chwili
+    if (!retry) throw Object.assign(new Error(e.name === 'AbortError' ? 'Jarvis nie odpowiedział na czas.' : 'Brak połączenia z Jarvisem.'), { network: true });
+    await new Promise((r) => setTimeout(r, 2500));
+    try { res = await once(); }
+    catch (e2) {
+      window.jarvisDiag?.('network', `${path} ${e2.name}: ${e2.message}`);
+      throw Object.assign(new Error(e2.name === 'AbortError' ? 'Jarvis nie odpowiedział na czas – spróbuj jeszcze raz.' : 'Brak połączenia z Jarvisem – sprawdź internet i spróbuj jeszcze raz.'), { network: true });
+    }
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status });
+  if (!res.ok) {
+    if (res.status >= 500) window.jarvisDiag?.('http', `${path} ${res.status} ${data.error || ''}`);
+    throw Object.assign(new Error(data.error || res.statusText || `Błąd ${res.status}`), { status: res.status });
+  }
   return data;
 }
+
+/* ---------- Diagnostyka: błędy z telefonu trafiają do logów serwera ---------- */
+let diagSent = 0;
+window.jarvisDiag = (kind, detail = '') => {
+  if (!pw || diagSent++ > 25) return;
+  fetch('/api/diag', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + encodeURIComponent(pw), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind, detail: String(detail).slice(0, 300), page: location.hash, standalone: navigator.standalone === true || matchMedia('(display-mode: standalone)').matches }),
+    keepalive: true,
+  }).catch(() => {});
+};
+window.addEventListener('error', (e) => jarvisDiag('js-error', `${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => jarvisDiag('promise', e.reason?.message || String(e.reason)));
 
 /* ---------- Nagłówek ---------- */
 function greetingFor(h) {
@@ -227,20 +263,24 @@ function setThinking(on) {
   JarvisOrb.setState(on ? 'think' : 'idle');
 }
 
-async function send(text, via = 'web') {
+async function send(text, via = 'web', files = []) {
   setThinking(true);
   const inChat = route.page === 'rozmowa';
-  if (inChat) window.JarvisPages.rozmowaPending?.(text);
+  if (inChat) window.JarvisPages.rozmowaPending?.(text, files);
   const started = performance.now();
   try {
-    const r = await api('/api/command', { text, via });
+    const r = await api('/api/command', { text, via, files: files.map((f) => f.id) });
     // krótka pauza, żeby „myślenie” było widać
     await new Promise((res) => setTimeout(res, Math.max(0, 450 - (performance.now() - started))));
     if (!inChat) typeOut(r.reply);
     JarvisOrb.setState('pulse');
-    await refresh();
+    // odświeżenie panelu nie może zepsuć odpowiedzi
+    await refresh().catch((e) => window.jarvisDiag?.('refresh', e.message));
     if (route.page !== 'centrum') showRoute();
     return r.reply;
+  } catch (e) {
+    if (inChat) showRoute(); // usuwa „pisze…”
+    throw e;
   } finally {
     setThinking(false);
   }
@@ -329,12 +369,83 @@ $('loginForm').addEventListener('submit', async (ev) => {
   }
 });
 
-$('cmd').addEventListener('submit', (ev) => {
+/* ---------- Załączniki: zdjęcia i pliki do rozmowy ---------- */
+const attached = []; // { key, name, mime, preview, file?, status: 'up'|'ok'|'err', promise }
+const fileToDataUrl = (blob) => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
+// Zdjęcia zmniejszamy (max 1600 px, JPEG) – szybciej się wysyłają i taniej je ogląda AI
+async function shrinkImage(file) {
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) && !/\.(heic|heif)$/i.test(file.name)) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && file.size < 1.5e6 && /jpeg|png|webp/.test(file.type)) return file;
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
+    return blob ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+  } catch { return file; }
+}
+function renderAtt() {
+  const box = $('attList');
+  box.hidden = !attached.length;
+  box.innerHTML = attached.map((a) => `
+    <span class="att${a.status === 'up' ? ' att--busy' : a.status === 'err' ? ' att--err' : ''}" title="${esc(a.error || a.name)}">
+      ${a.preview ? `<img src="${a.preview}" alt="">` : '<span class="att__icon">📄</span>'}
+      <span class="att__name">${a.status === 'up' ? 'wysyłam… ' : a.status === 'err' ? '⚠️ ' : ''}${esc(a.name)}</span>
+      <button class="att__x" type="button" data-attdel="${a.key}" aria-label="Usuń załącznik">×</button>
+    </span>`).join('');
+}
+async function addFiles(list) {
+  for (const raw of list) {
+    if (attached.length >= 10) { typeOut('Maksymalnie 10 załączników naraz.'); break; }
+    const a = { key: Math.random().toString(36).slice(2), name: raw.name || 'plik', mime: raw.type, status: 'up' };
+    if (/^image\//.test(raw.type)) a.preview = URL.createObjectURL(raw);
+    attached.push(a);
+    renderAtt();
+    a.promise = (async () => {
+      const file = await shrinkImage(raw);
+      if (file.size > 10 * 1024 * 1024) throw new Error('Plik większy niż 10 MB.');
+      const data = await fileToDataUrl(file);
+      const r = await api('/api/files', { name: file.name || a.name, mime: file.type || 'application/octet-stream', data }, null, { timeout: 180000 });
+      a.id = r.id; a.src = r.src; a.status = 'ok';
+      return r;
+    })().catch((e) => { a.status = 'err'; a.error = e.message; jarvisDiag('upload', `${a.name}: ${e.message}`); throw e; })
+      .finally(renderAtt);
+    a.promise.catch(() => {});
+  }
+}
+$('attInput').addEventListener('change', (ev) => { addFiles([...ev.target.files]); ev.target.value = ''; });
+$('attList').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-attdel]');
+  if (!b) return;
+  const i = attached.findIndex((a) => a.key === b.dataset.attdel);
+  if (i >= 0) attached.splice(i, 1);
+  renderAtt();
+});
+// Wklejanie zdjęć (np. zrzut ekranu) prosto do paska
+$('text').addEventListener('paste', (ev) => {
+  const files = [...(ev.clipboardData?.files || [])];
+  if (files.length) { ev.preventDefault(); addFiles(files); }
+});
+
+$('cmd').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const t = $('text').value.trim();
-  if (!t) return;
+  if (!t && !attached.length) return;
+  let files = [];
+  if (attached.length) {
+    setThinking(true);
+    await Promise.allSettled(attached.map((a) => a.promise));
+    setThinking(false);
+    const bad = attached.filter((a) => a.status !== 'ok');
+    if (bad.length) { typeOut(`Nie udało się wysłać: ${bad.map((a) => `${a.name} (${a.error || 'błąd'})`).join(', ')}. Usuń go (×) albo dodaj jeszcze raz.`); return; }
+    files = attached.map((a) => ({ id: a.id, name: a.name, mime: a.mime, src: a.src }));
+  }
   $('text').value = '';
-  send(t).catch(handleErr);
+  attached.length = 0;
+  renderAtt();
+  send(t, 'web', files).catch(handleErr);
 });
 
 // Odhaczanie zadań – od razu w interfejsie, potem na serwerze
@@ -374,85 +485,121 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 if (pw) refresh().then(showApp, (e) => showLogin(e.status === 401 ? '' : e.message));
 else showLogin();
 
-/* ---------- Mikrofon: mówisz, tekst wpisuje się do paska ---------- */
+/* ---------- Dyktowanie: mówisz, tekst wpisuje się do paska ----------
+   Słucha do skutku (Safari kończy po każdym zdaniu – wznawiamy). Stop: dotknij ponownie
+   albo wyślij wiadomość; samo kończy się po 20 s ciszy. */
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const btn = $('mic');
   if (!SR || !btn) return;
   btn.hidden = false;
-  let rec = null;
-  const stop = () => { rec?.stop(); };
+  let active = false, rec = null, base = '', done = '', idle = null;
+  const input = $('text');
+  const finish = () => {
+    active = false;
+    clearTimeout(idle);
+    const r = rec; rec = null;
+    if (r) { r.onend = null; r.onresult = null; try { r.stop(); } catch { /* ok */ } }
+    btn.classList.remove('dock__mic--on');
+    btn.setAttribute('aria-label', 'Dyktuj');
+  };
+  const bumpIdle = () => { clearTimeout(idle); idle = setTimeout(finish, 20000); };
+  const start = () => {
+    if (!active || rec) return;
+    const r = new SR();
+    rec = r;
+    r.lang = 'pl-PL';
+    r.interimResults = true;
+    r.continuous = true;
+    let session = '';
+    r.onresult = (ev) => {
+      session = '';
+      for (const x of ev.results) session += x[0].transcript;
+      input.value = (base + ' ' + done + ' ' + session).replace(/\s+/g, ' ').trim();
+      bumpIdle();
+    };
+    r.onerror = (ev) => {
+      if (ev.error === 'no-speech' || ev.error === 'aborted') return;
+      jarvisDiag('dictation-error', ev.error);
+      if (/not-allowed/.test(ev.error)) { finish(); typeOut('🎤 iPhone nie pozwolił na mikrofon. Ustawienia → Safari → Mikrofon → Pozwól, albo użyj mikrofonu na klawiaturze.'); }
+      else if (ev.error === 'network' || ev.error === 'audio-capture') { finish(); typeOut('🎤 Rozpoznawanie mowy nie działa w tej przeglądarce. Użyj mikrofonu na klawiaturze telefonu.'); }
+    };
+    r.onend = () => {
+      if (rec === r) rec = null;
+      if (session) { done = (done + ' ' + session).trim(); session = ''; }
+      if (active) setTimeout(start, 150);
+    };
+    try { r.start(); } catch (e) { rec = null; jarvisDiag('dictation-start', e.message); finish(); }
+  };
   btn.addEventListener('click', () => {
-    if (rec) return stop();
-    const input = $('text');
-    const before = input.value ? input.value.trimEnd() + ' ' : '';
-    rec = new SR();
-    rec.lang = 'pl-PL';
-    rec.interimResults = true;
-    rec.continuous = true;
-    rec.onresult = (ev) => {
-      let said = '';
-      for (const r of ev.results) said += r[0].transcript;
-      input.value = before + said.trim();
-    };
-    rec.onerror = (ev) => {
-      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') typeOut('🎤 Zezwól przeglądarce na mikrofon (ikonka kłódki przy adresie strony) i spróbuj jeszcze raz.');
-      else if (ev.error === 'network') typeOut('🎤 Ta przeglądarka nie obsługuje rozpoznawania mowy (np. Brave). Otwórz Jarvisa w Chrome albo Edge.');
-    };
-    rec.onend = () => { rec = null; btn.classList.remove('dock__mic--on'); btn.setAttribute('aria-label', 'Mów do Jarvisa'); input.focus(); };
-    rec.start();
+    if (active) return finish();
+    active = true;
+    base = input.value.trim();
+    done = '';
     btn.classList.add('dock__mic--on');
-    btn.setAttribute('aria-label', 'Zatrzymaj nagrywanie');
+    btn.setAttribute('aria-label', 'Zatrzymaj dyktowanie');
+    bumpIdle();
+    start();
   });
   // Wysłanie wiadomości kończy dyktowanie
-  $('cmd').addEventListener('submit', stop, true);
+  $('cmd').addEventListener('submit', finish, true);
 })();
 
-/* ---------- „Cześć Jarvis”: nasłuch, rozmowa głosem i odpowiedź na głos ----------
-   Działa w przeglądarce (Chrome/Edge na komputerze, Chrome na Androidzie), za darmo.
-   Słowo-klucz „Jarvis” (cześć/hej Jarvis …) → polecenie → odpowiedź czytana na głos.
-   Przez 10 s po odpowiedzi można mówić dalej bez „Jarvis”. */
+/* ---------- Rozmowa głosowa ----------
+   Komputer: włączasz nasłuch → „Cześć Jarvis …” → rozmowa.
+   iPhone: stukasz przycisk → od razu rozmowa (Apple nie pozwala słuchać w tle).
+   W rozmowie Jarvis słucha cały czas i odpowiada dopiero po 5 s ciszy. Po odpowiedzi
+   słucha dalej, bez „Jarvis”. Koniec: „koniec” / „to wszystko”, stuknięcie albo 90 s ciszy. */
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const btn = $('wake');
-  if (!SR || !btn || !window.speechSynthesis) return;
+  if (!btn) return;
+  const label = $('wakeLabel');
+  const heard = $('wakeHeard');
+  const status = (t) => { $('orbState').textContent = t; };
+  const ua = navigator.userAgent;
+  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = /safari/i.test(ua) && !/chrome|crios|chromium|android|edg|fxios/i.test(ua);
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const PAUSE_MS = 5000;
+  const IDLE_MS = 90000;
   btn.hidden = false;
 
+  const NO_SR = isIOS
+    ? '🎤 Na tym ekranie iPhone nie udostępnia rozpoznawania mowy. Stuknij w pole „Napisz do Jarvisa” i użyj mikrofonu na klawiaturze – zadziała tak samo. Albo otwórz Jarvisa w Safari.'
+    : '🎤 Ta przeglądarka nie obsługuje rozpoznawania mowy (np. Brave). Otwórz Jarvisa w Chrome, Edge albo Safari.';
+  if (!SR || !window.speechSynthesis || navigator.brave) {
+    label.textContent = 'Rozmowa głosowa';
+    btn.addEventListener('click', () => {
+      jarvisDiag('voice-unsupported', `${SR ? 'sr' : 'no-sr'} ${standalone ? 'standalone' : 'browser'}`);
+      typeOut(NO_SR);
+      $('text').focus();
+    });
+    return;
+  }
+
   const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
-  // „Jarvis” bywa rozpoznawany różnie – łapiemy najczęstsze warianty
-  // np. Jarvis, Jarwis, Jaruś, Dżarwis, Czarwis, Jervis, Garvis, „jar vis”
+  // „Jarvis” bywa rozpoznawany różnie: Jarvis, Jarwis, Jaruś, Dżarwis, Czarwis, Jervis, „jar vis”
   const WAKE = /\b(?:j|dz|dzj|cz|g|d)?[ae]r\s?(?:v|w|u|f)\w*/;
   const isWake = (w) => WAKE.test(w) && !/^(jarmark|darmo|czarn|garnek|jaruzel)/.test(w);
-  const GREET = /^(czesc|hej|hejka|siema|elo|halo|dzien dobry|dobry wieczor|ok|okej|sluchaj|no)[\s,!.]*/;
+  const END = /^(koniec|to wszystko|dziekuje to wszystko|dzieki to wszystko|stop|wylacz sie|do widzenia|na razie)[\s.!]*$/;
 
-  let on = false, rec = null, speaking = false, busy = false, followUntil = 0, awaitingCmd = false, netErrors = 0;
-  const NO_SR = '🎤 Ta przeglądarka nie obsługuje rozpoznawania mowy (np. Brave ją blokuje). Otwórz Jarvisa w Google Chrome albo Microsoft Edge – tam „Cześć Jarvis” działa.';
-  const isBrave = Boolean(navigator.brave);
-  const ua = navigator.userAgent;
-  const isSafari = /safari/i.test(ua) && !/chrome|crios|chromium|android|edg|fxios/i.test(ua);
-  // iPhone/iPad: Safari pozwala słuchać tylko po dotknięciu → tryb „dotknij i mów” (bez słowa „Jarvis”)
-  const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  let tapListening = false;
-  const setTapUi = (v) => {
-    btn.classList.toggle('wake--on', v);
-    label.textContent = v ? 'Słucham… mów' : 'Dotknij i mów do Jarvisa';
-    status(v ? 'Słucham' : 'Gotowy');
-  };
-  const heard = $('wakeHeard');
-  const label = $('wakeLabel');
-  const status = (t) => { $('orbState').textContent = t; };
+  let mode = 'off'; // off | wake (czeka na „Jarvis”) | talk (rozmowa)
+  let rec = null, speaking = false, busy = false, needTap = false, fails = 0;
+  let buffer = '', session = '', woke = false;
+  let silenceT = null, idleT = null;
+  const said = () => `${buffer} ${session}`.replace(/\s+/g, ' ').trim();
 
-  // Głos: najlepszy dostępny polski (Edge ma naturalne głosy „Online (Natural)”)
+  // Głos: najlepszy dostępny polski
   let voice = null;
   const pickVoice = () => {
     const pl = speechSynthesis.getVoices().filter((v) => /^pl/i.test(v.lang));
     voice = pl.find((v) => /natural|online/i.test(v.name) && /marek/i.test(v.name))
-      || pl.find((v) => /natural|online/i.test(v.name))
+      || pl.find((v) => /natural|online|premium|enhanced|zosia/i.test(v.name))
       || pl.find((v) => /google/i.test(v.name)) || pl[0] || null;
   };
   pickVoice();
   speechSynthesis.onvoiceschanged = pickVoice;
-
   const clean = (t) => String(t)
     .split(/\n\s*\n\s*Szczegóły:/i)[0]
     .replace(/https?:\/\/\S+/g, '')
@@ -462,146 +609,203 @@ else showLogin();
     .trim()
     .slice(0, 900);
 
+  function ui() {
+    btn.classList.toggle('wake--on', mode !== 'off');
+    btn.setAttribute('aria-pressed', String(mode !== 'off'));
+    if (needTap) label.textContent = 'Stuknij, żeby mówić dalej';
+    else if (mode === 'off') label.textContent = isIOS ? 'Stuknij i rozmawiaj z Jarvisem' : 'Włącz „Cześć Jarvis”';
+    else if (mode === 'wake') label.textContent = 'Czekam na „Cześć Jarvis”';
+    else label.textContent = 'Słucham – mów śmiało';
+    if (!speaking && !busy) status(mode === 'talk' ? 'Słucham' : mode === 'wake' ? 'Nasłuch' : 'Gotowy');
+  }
+
   function speak(text) {
     return new Promise((resolve) => {
-      const u = new SpeechSynthesisUtterance(clean(text) || 'Gotowe.');
+      stopRec(); // nie słuchamy samych siebie
+      speaking = true;
+      status('Mówię');
+      JarvisOrb.setState('pulse');
+      const t = clean(text) || 'Gotowe.';
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        speaking = false;
+        JarvisOrb.setState('idle');
+        ui();
+        resolve();
+        resume();
+      };
+      const u = new SpeechSynthesisUtterance(t);
       u.lang = 'pl-PL';
       if (voice) u.voice = voice;
       u.rate = 1.05;
-      speaking = true;
-      stopRec(); // nie słuchamy samych siebie
-      status('Mówię');
-      JarvisOrb.setState('pulse');
-      const done = () => { speaking = false; status(on ? 'Nasłuch' : isIOS ? 'Gotowy' : 'Słucham'); JarvisOrb.setState('idle'); resolve(); if (on) startRec(); };
       u.onend = done;
       u.onerror = done;
+      // iPhone czasem nie zgłasza końca mówienia – zabezpieczenie
+      setTimeout(done, 4000 + t.length * 90);
       speechSynthesis.cancel();
       speechSynthesis.speak(u);
     });
   }
 
-  async function command(text) {
-    busy = true;
-    heard.textContent = `„${text}”`;
-    try {
-      const reply = await send(text, 'voice');
-      await speak(reply);
-      followUntil = Date.now() + 10000;
-    } catch (e) {
-      await speak('Coś poszło nie tak. ' + (e.message || ''));
-    } finally {
-      busy = false;
-    }
+  function resume() {
+    if (mode === 'off' || speaking || busy) return;
+    resetIdle();
+    startRec();
   }
 
-  function onFinal(raw) {
-    const t = fold(raw).trim();
-    if (!t || busy) return;
-    const m = t.split(/\s+/).some(isWake);
-    if (m) {
-      // tekst po „Jarvis” = polecenie (oryginalna pisownia z polskimi znakami)
-      const words = raw.trim().split(/\s+/);
-      const idx = fold(raw).trim().split(/\s+/).findIndex(isWake);
-      const after = words.slice(idx + 1).join(' ').replace(/^[\s,.!?]+/, '');
-      if (after.length > 2) return command(after);
-      awaitingCmd = true;
-      followUntil = Date.now() + 10000;
-      return speak(GREET.test(t) || t.length <= 12 ? 'Cześć szefie, słucham.' : 'Słucham, szefie.');
-    }
-    if (awaitingCmd || Date.now() < followUntil) {
-      awaitingCmd = false;
-      return command(raw.trim());
-    }
+  function resetIdle() {
+    clearTimeout(idleT);
+    if (mode !== 'talk') return;
+    idleT = setTimeout(() => {
+      if (busy || speaking) return resetIdle();
+      // długa cisza: koniec rozmowy (komputer wraca do czekania na „Jarvis”)
+      buffer = ''; session = '';
+      setMode(isIOS ? 'off' : 'wake');
+    }, IDLE_MS);
   }
 
   function startRec() {
-    if ((!on && !tapListening) || speaking || rec) return;
-    const r0 = new SR();
-    rec = r0;
-    rec.lang = 'pl-PL';
-    // Safari nie radzi sobie z ciągłym nasłuchem – słuchamy zdanie po zdaniu i wznawiamy
-    rec.continuous = !isSafari;
-    rec.interimResults = true;
-    const handled = new Set();
-    let silence = null;
-    const finalize = (i, text) => {
-      clearTimeout(silence);
-      if (handled.has(i) || rec !== r0) return;
-      handled.add(i);
-      if (tapListening) { tapListening = false; stopRec(); setTapUi(false); return command(text.trim()); }
-      onFinal(text);
+    if (mode === 'off' || speaking || busy || rec) return;
+    const r = new SR();
+    rec = r;
+    r.lang = 'pl-PL';
+    // Safari źle znosi tryb ciągły – słucha zdanie po zdaniu, a my wznawiamy
+    r.continuous = !isSafari;
+    r.interimResults = true;
+    let gotResult = false;
+    r.onresult = (ev) => {
+      if (rec !== r) return;
+      let t = '';
+      for (const x of ev.results) t += x[0].transcript;
+      session = t;
+      gotResult = true;
+      fails = 0;
+      onSpeech();
     };
-    rec.onresult = (ev) => {
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const r = ev.results[i];
-        const text = r[0].transcript;
-        if (r.isFinal) finalize(i, text);
-        else {
-          heard.textContent = `słyszę: „${text.trim()}…”`; // widać, że mikrofon działa
-          // Safari często nie oznacza końca zdania – 1,3 s ciszy = koniec wypowiedzi
-          clearTimeout(silence);
-          silence = setTimeout(() => finalize(i, text), 1300);
-        }
+    r.onerror = (ev) => {
+      if (ev.error === 'no-speech' || ev.error === 'aborted') return;
+      jarvisDiag('voice-error', `${ev.error} mode=${mode} ${standalone ? 'standalone' : 'browser'}`);
+      if (/not-allowed/.test(ev.error)) {
+        if (mode === 'talk' && !gotResult && fails === 0 && isIOS) { needTap = true; ui(); return; }
+        setMode('off');
+        typeOut(isIOS && standalone ? NO_SR : '🎤 Zezwól na mikrofon i rozpoznawanie mowy (iPhone: Ustawienia → Safari → Mikrofon; komputer: kłódka przy adresie strony) i spróbuj jeszcze raz.');
+      } else if (ev.error === 'network' || ev.error === 'audio-capture' || ev.error === 'language-not-supported') {
+        if (++fails >= 2) { setMode('off'); typeOut(ev.error === 'audio-capture' ? '🎤 Nie widzę mikrofonu.' : NO_SR); }
       }
     };
-    rec.onerror = (ev) => {
-      if (tapListening) { tapListening = false; setTapUi(false); }
-      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        setOn(false);
-        typeOut('🎤 Zezwól przeglądarce na mikrofon (kłódka przy adresie strony) i włącz nasłuch jeszcze raz.');
-      } else if (ev.error === 'network') {
-        // Brave i niektóre przeglądarki blokują rozpoznawanie mowy – nie zapętlaj się po cichu
-        if (++netErrors >= 2) { setOn(false); typeOut(NO_SR); }
-      } else if (ev.error === 'audio-capture') {
-        setOn(false);
-        typeOut('🎤 Nie widzę mikrofonu. Sprawdź, czy jest podłączony i wybrany w ustawieniach systemu.');
-      }
+    r.onend = () => {
+      if (rec !== r) return;
+      rec = null;
+      if (session) { buffer = `${buffer} ${session}`.trim(); session = ''; }
+      if (mode === 'off' || speaking || busy || needTap) return;
+      setTimeout(startRec, 200);
     };
-    rec.onstart = () => { netErrors = Math.min(netErrors, 1); };
-    // Chrome sam kończy nasłuch po ciszy – wznawiamy, dopóki tryb jest włączony
-    rec.onend = () => {
-      if (rec === r0) rec = null;
-      if (tapListening) { tapListening = false; setTapUi(false); }
-      if (on && !speaking) setTimeout(startRec, 250);
-    };
-    try { rec.start(); } catch { rec = null; }
-  }
-  function stopRec() { const r = rec; rec = null; if (r) { r.onend = null; try { r.abort(); } catch { /* ok */ } } }
-
-  function setOn(v) {
-    on = v;
-    btn.setAttribute('aria-pressed', String(v));
-    btn.classList.toggle('wake--on', v);
-    label.textContent = v ? 'Nasłuch włączony' : 'Włącz „Cześć Jarvis”';
-    localStorage.setItem('jarvis_wake', v ? '1' : '');
-    status(v ? 'Nasłuch' : 'Słucham');
-    if (v) startRec();
-    else { stopRec(); speechSynthesis.cancel(); heard.textContent = ''; }
-  }
-
-  if (isIOS) label.textContent = 'Dotknij i mów do Jarvisa';
-  btn.addEventListener('click', () => {
-    if (!on && isBrave) { typeOut(NO_SR); return; }
-    if (isIOS) {
-      // każde dotknięcie = jedno polecenie; odpowiedź czytana na głos
-      speechSynthesis.cancel();
-      speechSynthesis.speak(new SpeechSynthesisUtterance('')); // odblokowanie głosu w tym dotknięciu
-      if (tapListening) { tapListening = false; stopRec(); setTapUi(false); return; }
-      heard.textContent = '';
-      tapListening = true;
-      setTapUi(true);
-      startRec();
-      return;
+    try { r.start(); }
+    catch (e) {
+      rec = null;
+      jarvisDiag('voice-start', e.message);
+      if (isIOS) { needTap = true; ui(); }
     }
-    if (!on) {
-      netErrors = 0;
-      // pierwsze kliknięcie „odblokowuje” głos w przeglądarce
-      speechSynthesis.speak(new SpeechSynthesisUtterance(''));
-      setOn(true);
+  }
+
+  function stopRec() {
+    const r = rec;
+    rec = null;
+    if (r) {
+      r.onend = null; r.onresult = null; r.onerror = null;
+      try { r.abort(); } catch { /* ok */ }
+      if (session) { buffer = `${buffer} ${session}`.trim(); session = ''; }
+    }
+  }
+
+  function onSpeech() {
+    const t = said();
+    if (!t || busy || speaking) return;
+    heard.textContent = `słyszę: „${t.length > 140 ? '…' + t.slice(-140) : t}”`;
+    if (mode === 'wake') {
+      const words = t.split(/\s+/);
+      const idx = words.findIndex((w) => isWake(fold(w)));
+      if (idx < 0) {
+        // bez „Jarvis” nic nie robimy; trzymamy tylko końcówkę
+        if (buffer.length > 300) buffer = buffer.slice(-150);
+        return;
+      }
+      woke = true;
+      mode = 'talk';
+      ui();
+    }
+    resetIdle();
+    clearTimeout(silenceT);
+    silenceT = setTimeout(submit, PAUSE_MS);
+  }
+
+  async function submit() {
+    if (busy || speaking || mode !== 'talk') return;
+    let t = said();
+    buffer = ''; session = '';
+    stopRec();
+    if (woke) {
+      // wszystko do słowa „Jarvis” włącznie to powitanie, nie polecenie
+      const words = t.split(/\s+/);
+      const idx = words.findIndex((w) => isWake(fold(w)));
+      t = words.slice(idx + 1).join(' ').replace(/^[\s,.!?]+/, '');
+      woke = false;
+    }
+    if (!t || t.length < 2) return speak('Słucham, szefie.');
+    if (END.test(fold(t))) {
+      await speak('Do usłyszenia, szefie.');
+      return setMode(isIOS ? 'off' : 'wake');
+    }
+    busy = true;
+    status('Myślę');
+    heard.textContent = `„${t}”`;
+    let reply;
+    try {
+      reply = await send(t, 'voice');
+    } catch (e) {
+      jarvisDiag('voice-send', e.message);
+      reply = `Nie udało się połączyć z Jarvisem. ${e.message || ''}`;
+    } finally {
+      busy = false;
+    }
+    await speak(reply);
+  }
+
+  function setMode(m) {
+    mode = m;
+    needTap = false;
+    clearTimeout(silenceT);
+    if (m === 'off') {
+      clearTimeout(idleT);
+      stopRec();
+      buffer = ''; session = ''; woke = false;
+      speechSynthesis.cancel();
+      heard.textContent = '';
+    }
+    if (!isIOS) localStorage.setItem('jarvis_wake', m === 'off' ? '' : '1');
+    ui();
+    if (m !== 'off') resume();
+  }
+
+  btn.addEventListener('click', () => {
+    // dotknięcie „odblokowuje” mowę i mikrofon w Safari
+    try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch { /* ok */ }
+    if (needTap) { needTap = false; ui(); startRec(); return; }
+    if (mode !== 'off') return setMode('off');
+    fails = 0;
+    if (isIOS) {
+      heard.textContent = 'Mów – odpowiem po 5 s ciszy.';
+      setMode('talk');
+    } else {
+      setMode('wake');
       speak('Nasłuch włączony. Powiedz: cześć Jarvis.');
-    } else setOn(false);
+    }
   });
-  // Wznowienie po odświeżeniu strony (przeglądarka pamięta zgodę na mikrofon)
-  if (localStorage.getItem('jarvis_wake') && !isIOS) setTimeout(() => setOn(true), 1200);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && on && !rec && !speaking) startRec(); });
+
+  ui();
+  // Wznowienie po odświeżeniu (komputer pamięta zgodę na mikrofon)
+  if (localStorage.getItem('jarvis_wake') && !isIOS) setTimeout(() => setMode('wake'), 1200);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
 })();

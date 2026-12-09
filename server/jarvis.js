@@ -5,6 +5,7 @@ import { parse } from '../shared/parser.js';
 import { brainEnabled, think, describeError } from './brain.js';
 import { fireRoutine, logDelegation } from './claude-code.js';
 import { logChat } from './actions.js';
+import { findFile, publicUrl } from './files.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 export const fmtTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -137,8 +138,19 @@ export function eveningSummary(state, now = new Date()) {
  * - wszystko inne → mózg AI (jeśli jest klucz), inaczej podpowiedź z /pomoc
  * Komendę /start obsługuje bot (potrzebuje danych z Telegrama).
  */
-export async function handle(text, store, now = new Date(), { useBrain = brainEnabled(), via = 'web' } = {}) {
-  const cmd = parse(text, now);
+export async function handle(text, store, now = new Date(), { useBrain = brainEnabled(), via = 'web', files = [] } = {}) {
+  // Załączniki: tylko istniejące pliki; z plikami zawsze odpowiada mózg AI
+  files = files.map(Number).filter((id) => (store.state.files || []).some((f) => f.id === id)).slice(0, 10);
+  if (files.length) {
+    if (!text.trim()) text = files.length === 1 ? '(wysłałem załącznik)' : `(wysłałem ${files.length} załączniki)`;
+    if (!useBrain) {
+      const reply = 'Żeby oglądać zdjęcia i pliki, potrzebuję mózgu AI (klucz ANTHROPIC_API_KEY).';
+      logChat(store, 'user', text, now, via, files);
+      logChat(store, 'assistant', reply, now, via);
+      return { reply };
+    }
+  }
+  const cmd = files.length ? { type: 'unknown' } : parse(text, now);
   if (cmd.type === 'command') return handleRules(cmd, store, now);
 
   // Propozycje Jarvisa (zlecenie dla Claude Code, mocniejsze myślenie) dotyczą tylko najbliższej odpowiedzi szefa.
@@ -146,10 +158,12 @@ export async function handle(text, store, now = new Date(), { useBrain = brainEn
   const job = takeDelegationConsent(store, text, now);
   const deep = takeDeepConsent(store, text, now);
   if (job) {
-    logChat(store, 'user', text, now, via);
+    logChat(store, 'user', text, now, via, files);
     let reply;
     try {
-      const r = await fireRoutine(job);
+      const attached = (job.files || []).map((id) => findFile(store.state, id)).filter(Boolean)
+        .map((f) => ({ name: f.name, mime: f.mime, size: f.size, url: publicUrl(f) }));
+      const r = await fireRoutine({ ...job, files: attached });
       logDelegation(store, { repo: job.repo, task: job.task, url: r.url, sessionId: r.sessionId }, now);
       reply = `🚀 Wysłane do Claude Code (${job.repo || 'repo do wskazania'}). Pracuje w chmurze na nowej gałęzi i otworzy pull request.${r.url ? `\n\nPodgląd na żywo: ${r.url}` : ''}`;
     } catch (e) {
@@ -167,7 +181,7 @@ export async function handle(text, store, now = new Date(), { useBrain = brainEn
     return result;
   }
 
-  logChat(store, 'user', text, now, via);
+  logChat(store, 'user', text, now, via, files);
   let result;
   try {
     result = await think(store, now, { ...(deep ? { effort: deep } : {}), via });

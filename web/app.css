@@ -643,3 +643,17 @@ a.wordmark { text-decoration: none; }
 .btn-pill { height: 46px; padding: 0 var(--space-xl); border: 0; border-radius: 999px; background: var(--accent); color: #fff; box-shadow: var(--glow); font-size: 1rem; cursor: pointer; }
 .btn-pill:disabled { opacity: 0.5; }
 .stat dd a { color: var(--accent-ink); }
+
+/* ---------- Załączniki ---------- */
+.dock__att { position: relative; }
+.dock__files { max-width: 680px; margin: 0 auto var(--space-sm); display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.dock__files[hidden] { display: none; }
+.att { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; padding: 4px 6px 4px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); backdrop-filter: blur(12px); font-size: 0.8rem; color: var(--ink-2); }
+.att img, .att__icon { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex: none; background: var(--paper-2); display: grid; place-items: center; font-size: 1.1rem; }
+.att__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att__x { border: 0; background: transparent; color: var(--ink-3); font-size: 1.1rem; cursor: pointer; padding: 0 4px; }
+.att--busy { opacity: 0.55; }
+.att--err { border-color: var(--accent); color: var(--accent-ink); }
+.msg__files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.msg__files img { max-width: 200px; max-height: 200px; border-radius: 10px; display: block; }
+.msg__files a.msg__file { display: inline-block; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; font-size: 0.85rem; }

@@ -2,6 +2,7 @@
 
 import { creditsStatus, setBalance } from './usage.js';
 import * as Push from './push.js';
+import * as Files from './files.js';
 import express from 'express';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -66,6 +67,7 @@ const stopGithub = startGithubSync(store);
 
 // Panel / API
 const app = express();
+app.use('/api/files', express.json({ limit: '15mb' }));
 app.use(express.json({ limit: '8mb' })); // duże pliki do bazy wiedzy i importu
 
 app.get('/api/health', (_req, res) => {
@@ -112,10 +114,11 @@ app.get('/api/state', auth, (_req, res) => {
 });
 
 app.post('/api/command', auth, async (req, res) => {
-  const text = String(req.body?.text || '').slice(0, 2000);
-  if (!text.trim()) return res.status(400).json({ error: 'Pusty tekst.' });
+  const text = String(req.body?.text || '').slice(0, 4000);
+  if (!text.trim() && !req.body?.files?.length) return res.status(400).json({ error: 'Pusty tekst.' });
   const via = req.body?.via === 'voice' ? 'voice' : 'web';
-  res.json(await handle(text, store, new Date(), { via }));
+  const files = Array.isArray(req.body?.files) ? req.body.files : [];
+  res.json(await handle(text, store, new Date(), { via, files }));
 });
 
 // ---------- Podstrony panelu ----------
@@ -186,7 +189,23 @@ app.post('/api/credits', auth, (req, res) => {
     res.json(creditsStatus(store.state, new Date()));
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
-app.get('/api/chat', auth, (_req, res) => res.json({ chat: store.state.chat || [] }));
+const fileView = (f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, src: new URL(Files.publicUrl(f)).pathname });
+app.get('/api/chat', auth, (_req, res) => res.json({
+  chat: (store.state.chat || []).map((m) => (m.files ? { ...m, files: m.files.map((id) => Files.findFile(store.state, id)).filter(Boolean).map(fileView) } : m)),
+}));
+app.post('/api/files', auth, async (req, res) => {
+  try {
+    const f = await Files.saveFile(store, { name: req.body?.name, mime: req.body?.mime, data: req.body?.data });
+    res.json(fileView(f));
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+// Błędy z telefonu (mikrofon, sieć, JS) – do logów, żeby dało się je naprawić bez zgadywania
+app.post('/api/diag', auth, (req, res) => {
+  const b = req.body || {};
+  const ua = (req.get('user-agent') || '').replace(/^Mozilla\/5\.0 /, '').slice(0, 90);
+  console.log(`[klient] ${String(b.kind).slice(0, 40)}: ${String(b.detail || '').slice(0, 300)} | ${String(b.page || '').slice(0, 40)}${b.standalone ? ' | z ikonki' : ''} | ${ua}`);
+  res.json({ ok: true });
+});
 app.get('/api/notes', auth, (_req, res) => res.json({ notes: store.state.notes.slice().reverse() }));
 app.post('/api/notes', auth, (req, res) => {
   const text = String(req.body?.text || '').trim();
@@ -252,6 +271,23 @@ app.post('/api/github/sync', auth, async (req, res) => {
   }
 });
 
+// Załączniki: tajny link (dla podglądu w rozmowie i dla Claude Code)
+app.get('/f/:id/:token/:name', async (req, res) => {
+  const f = Files.findFile(store.state, req.params.id);
+  const ok = f && f.token.length === req.params.token.length && timingSafeEqual(Buffer.from(f.token), Buffer.from(req.params.token));
+  if (!ok) return res.status(404).send('Nie ma takiego pliku.');
+  try {
+    const buf = Buffer.from(await Files.readFileB64(store, f), 'base64');
+    res.set({
+      'Content-Type': f.mime,
+      'Content-Disposition': `${Files.fileKind(f) === 'image' || f.mime === 'application/pdf' ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+      'Cache-Control': 'private, max-age=86400',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+    });
+    res.send(buf);
+  } catch (e) { res.status(500).send(e.message); }
+});
 app.use(express.static(join(ROOT, 'web')));
 
 const server = app.listen(PORT, (err) => {

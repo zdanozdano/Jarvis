@@ -97,10 +97,10 @@ export function forget(store, id) {
 
 export const CHAT_LIMIT = 300; // tyle wiadomości trzymamy (widać je w zakładce Rozmowa)
 
-export function logChat(store, role, text, now = new Date(), via = 'web') {
+export function logChat(store, role, text, now = new Date(), via = 'web', files = []) {
   const s = store.state;
   s.chat ||= [];
-  s.chat.push({ role, text: String(text).slice(0, 4000), at: iso(now), via });
+  s.chat.push({ role, text: String(text).slice(0, 4000), at: iso(now), via, ...(files.length ? { files } : {}) });
   if (s.chat.length > CHAT_LIMIT) s.chat.splice(0, s.chat.length - CHAT_LIMIT);
   store.save();
 }
