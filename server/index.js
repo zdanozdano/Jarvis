@@ -1,6 +1,7 @@
 // Start serwera Jarvisa: API panelu, bot Telegram, harmonogram.
 
 import { creditsStatus, setBalance } from './usage.js';
+import * as Push from './push.js';
 import express from 'express';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -52,7 +53,14 @@ if (process.env.TELEGRAM_BOT_TOKEN) {
 } else {
   console.warn('[bot] brak TELEGRAM_BOT_TOKEN – bot wyłączony');
 }
-const notify = tg ? tg.notify : async (text) => console.log('[notify]', text);
+// Powiadomienia: najpierw telefon (Web Push), gdy żadne urządzenie ich nie włączyło – Telegram.
+const notify = async (text) => {
+  if (Push.pushEnabled() && Push.subscriptionCount(store.state)) {
+    try { return await Push.sendPush(store, text); } catch (e) { if (!tg) throw e; console.error('[push] zapasowo Telegram:', e.message); }
+  }
+  if (tg) return tg.notify(text);
+  console.log('[notify]', text);
+};
 const stopScheduler = startScheduler(store, notify);
 const stopGithub = startGithubSync(store);
 
@@ -90,6 +98,7 @@ app.get('/api/state', auth, (_req, res) => {
     owner: s.owner ? { name: s.owner.name } : null,
     brain: brainEnabled(),
     memoryCount: (s.memory || []).length,
+    pushDevices: Push.devices(s).map((d) => d.device),
     kbCount: (s.kb || []).length,
     tasks: openTasks(s),
     upcoming: upcoming(s, now, { days: 7 }).map((i) => ({ at: i.at.toISOString(), kind: i.kind, text: i.label })),
@@ -151,6 +160,24 @@ app.post('/api/tasks/:id/done', auth, (req, res) => {
   t ? res.json(t) : res.status(404).json({ error: 'Nie ma takiego otwartego zadania.' });
 });
 
+app.get('/api/push', auth, (_req, res) => res.json({ enabled: Push.pushEnabled(), publicKey: Push.publicKey(), devices: Push.devices(store.state), telegram: Boolean(tg), settings: store.state.settings }));
+app.post('/api/push/subscribe', auth, (req, res) => {
+  try {
+    Push.addSubscription(store.state, req.body?.subscription, { ua: req.get('user-agent') || '' });
+    store.save();
+    res.json({ ok: true, devices: Push.devices(store.state) });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.post('/api/push/unsubscribe', auth, (req, res) => {
+  if (Push.removeSubscription(store.state, String(req.body?.endpoint || ''))) store.save();
+  res.json({ ok: true, devices: Push.devices(store.state) });
+});
+app.post('/api/push/test', auth, async (_req, res) => {
+  try {
+    const n = await Push.sendPush(store, '🔔 Jarvis\nPowiadomienia działają. Tak dostaniesz poranny plan, podsumowanie dnia i przypomnienia.');
+    res.json({ ok: true, sent: n });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
 app.get('/api/credits', auth, (_req, res) => res.json(creditsStatus(store.state, new Date())));
 app.post('/api/credits', auth, (req, res) => {
   try {

@@ -631,3 +631,15 @@ a.wordmark { text-decoration: none; }
   .credits__stats b { font-size: 1rem; }
   .credits__form label { flex-basis: 100%; }
 }
+
+/* ---------- Powiadomienia ---------- */
+.push { display: grid; gap: var(--space-lg); }
+.push__msg, .push__steps, .push__info { padding: var(--space-xl); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); line-height: 1.55; }
+.push__msg--ok { border-color: var(--teal); }
+.push__steps ol, .push__info ul { margin: var(--space-sm) 0 0; padding-left: 1.3em; display: grid; gap: var(--space-xs); }
+.push__info ul { list-style: none; padding-left: 0; }
+.push__small { color: var(--ink-3); font-size: 0.85rem; margin-top: var(--space-md); }
+.push__actions { display: flex; flex-wrap: wrap; gap: var(--space-md); }
+.btn-pill { height: 46px; padding: 0 var(--space-xl); border: 0; border-radius: 999px; background: var(--accent); color: #fff; box-shadow: var(--glow); font-size: 1rem; cursor: pointer; }
+.btn-pill:disabled { opacity: 0.5; }
+.stat dd a { color: var(--accent-ink); }

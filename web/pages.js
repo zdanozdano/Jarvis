@@ -371,6 +371,88 @@
     };
   }
 
+  // ---------- Powiadomienia ----------
+  const b64ToBytes = (b64) => {
+    const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(s, (c) => c.charCodeAt(0));
+  };
+  async function powiadomienia(el) {
+    const info = await api('/api/push');
+    const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    const reg = supported ? await navigator.serviceWorker.ready.catch(() => null) : null;
+    const mine = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+    const devs = info.devices || [];
+    let body;
+    if (!info.enabled) {
+      body = `<p class="push__msg">Powiadomienia nie są jeszcze skonfigurowane na serwerze.</p>`;
+    } else if (isIOS && !standalone) {
+      body = `
+        <div class="push__steps">
+          <p><b>Na iPhonie powiadomienia działają tylko z ikonki Jarvisa na ekranie początkowym.</b></p>
+          <ol>
+            <li>Stuknij <b>Udostępnij</b> (kwadrat ze strzałką) na dole Safari.</li>
+            <li>Wybierz <b>„Do ekranu początkowego”</b> → <b>Dodaj</b>.</li>
+            <li>Otwórz Jarvisa <b>z tej ikonki</b>, wejdź w Powiadomienia i stuknij „Włącz powiadomienia”.</li>
+          </ol>
+          <p class="push__small">Wymaga iOS 16.4 lub nowszego.</p>
+        </div>`;
+    } else if (!supported) {
+      body = `<p class="push__msg">Ta przeglądarka nie obsługuje powiadomień. Na iPhonie użyj Safari i ikonki na ekranie początkowym.</p>`;
+    } else if (mine) {
+      body = `
+        <p class="push__msg push__msg--ok">🔔 Powiadomienia są włączone na tym urządzeniu.</p>
+        <div class="push__actions">
+          <button class="btn-pill" id="pushTest">Wyślij próbne</button>
+          <button class="btn-ghost" id="pushOff">Wyłącz na tym urządzeniu</button>
+        </div>`;
+    } else {
+      body = `
+        <p class="push__msg">${Notification.permission === 'denied' ? 'Powiadomienia są zablokowane. Włącz je w Ustawieniach iPhone’a → Powiadomienia → Jarvis, potem wróć tutaj.' : 'Stuknij przycisk i pozwól na powiadomienia.'}</p>
+        <div class="push__actions"><button class="btn-pill" id="pushOn">Włącz powiadomienia</button></div>`;
+    }
+    el.innerHTML = `
+      ${head('Powiadomienia', 'Jarvis sam napisze na telefon – zamiast Telegrama.')}
+      <section class="push">
+        ${body}
+        <div class="push__info">
+          <p>Co będzie przychodzić:</p>
+          <ul>
+            <li>☀️ Plan dnia rano o ${esc(info.settings?.briefingTime || '7:30')}</li>
+            <li>🌙 Podsumowanie wieczorem o ${esc(info.settings?.summaryTime || '21:00')}</li>
+            <li>⏰ Przypomnienia o ustawionej godzinie i 📅 spotkania 15 min wcześniej</li>
+          </ul>
+          <p class="push__small">Urządzenia z włączonymi powiadomieniami: ${devs.length ? devs.map((d) => `${esc(d.device)} (od ${new Date(d.at).toLocaleDateString('pl-PL')})`).join(', ') : 'brak'}.
+          ${info.telegram ? 'Gdy powiadomienia są włączone, Telegram nie dostaje już tych wiadomości (zostaje jako zapas).' : ''}</p>
+        </div>
+      </section>`;
+    const on = el.querySelector('#pushOn');
+    if (on) on.onclick = async () => {
+      on.disabled = true;
+      try {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { toast('Bez zgody na powiadomienia nie da rady.'); return powiadomienia(el); }
+        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(info.publicKey) });
+        await api('/api/push/subscribe', { subscription: sub.toJSON() });
+        await api('/api/push/test', {}).catch(() => {});
+        toast('🔔 Włączone. Powinno przyjść próbne powiadomienie.');
+      } catch (e) { toast('Nie udało się: ' + (e.message || e)); }
+      powiadomienia(el);
+    };
+    const test = el.querySelector('#pushTest');
+    if (test) test.onclick = async () => {
+      try { await api('/api/push/test', {}); toast('Wysłane – sprawdź telefon.'); } catch (e) { toast(e.message); }
+    };
+    const off = el.querySelector('#pushOff');
+    if (off) off.onclick = async () => {
+      await api('/api/push/unsubscribe', { endpoint: mine.endpoint }).catch(() => {});
+      await mine.unsubscribe().catch(() => {});
+      toast('Wyłączone na tym urządzeniu.');
+      powiadomienia(el);
+    };
+  }
+
   // ---------- Rozmowa ----------
   let chatEl = null;
   const bubble = (m) => `
@@ -402,5 +484,5 @@
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   };
 
-  window.JarvisPages = { rozmowa, wydatki, zadania, notatki, wiedza, pamiec, kredyty, rozmowaPending: (t) => rozmowa.pending(t) };
+  window.JarvisPages = { rozmowa, wydatki, zadania, notatki, wiedza, pamiec, kredyty, powiadomienia, rozmowaPending: (t) => rozmowa.pending(t) };
 })();

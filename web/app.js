@@ -163,10 +163,11 @@ function renderNotes() {
 }
 
 function renderStatus() {
-  const ok = Boolean(state.owner);
+  const push = (state.pushDevices || []).length > 0;
+  const ok = Boolean(state.owner) || push;
   $('status').classList.toggle('status--warn', !ok);
   const brain = state.brain ? `mózg AI ✓${state.memoryCount ? ` · pamięta ${state.memoryCount} ${plural(state.memoryCount, 'fakt', 'fakty', 'faktów')}` : ''}` : 'bez mózgu AI';
-  $('statusText').textContent = ok ? `online · Telegram ✓ · ${brain}` : 'online · napisz /start do bota';
+  $('statusText').textContent = ok ? `online · ${push ? 'powiadomienia ✓' : 'Telegram ✓'} · ${brain}` : 'online · włącz powiadomienia';
 }
 
 function renderStats() {
@@ -181,7 +182,9 @@ function renderStats() {
     row('Pamięć', `${state.memoryCount || 0} ${plural(state.memoryCount || 0, 'fakt', 'fakty', 'faktów')}`),
     row('Baza wiedzy', `${state.kbCount || 0} dok.`),
     row('Mózg AI', state.brain ? 'online' : 'offline', state.brain ? 'stat--ok' : 'stat--off'),
-    row('Telegram', state.owner ? 'połączony' : 'czeka na /start', state.owner ? 'stat--ok' : 'stat--off'),
+    (state.pushDevices || []).length
+      ? row('Powiadomienia', [...new Set(state.pushDevices)].join(', '), 'stat--ok')
+      : row('Powiadomienia', '<a href="#/powiadomienia">włącz →</a>', 'stat--off'),
   ].join('');
 }
 
