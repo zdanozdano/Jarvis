@@ -1,5 +1,6 @@
 // Start serwera Jarvisa: API panelu, bot Telegram, harmonogram.
 
+import { creditsStatus, setBalance } from './usage.js';
 import express from 'express';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -141,6 +142,14 @@ app.post('/api/tasks/:id/done', auth, (req, res) => {
   t ? res.json(t) : res.status(404).json({ error: 'Nie ma takiego otwartego zadania.' });
 });
 
+app.get('/api/credits', auth, (_req, res) => res.json(creditsStatus(store.state, new Date())));
+app.post('/api/credits', auth, (req, res) => {
+  try {
+    setBalance(store.state, String(req.body?.usd ?? '').replace(',', '.'), new Date());
+    store.save();
+    res.json(creditsStatus(store.state, new Date()));
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
 app.get('/api/chat', auth, (_req, res) => res.json({ chat: store.state.chat || [] }));
 app.get('/api/notes', auth, (_req, res) => res.json({ notes: store.state.notes.slice().reverse() }));
 app.post('/api/notes', auth, (req, res) => {

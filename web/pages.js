@@ -328,6 +328,49 @@
     }));
   }
 
+  // ---------- Kredyty ----------
+  async function kredyty(el) {
+    const c = await api('/api/credits');
+    const zl = (usd) => `≈ ${(usd * c.usdPln).toLocaleString('pl-PL', { maximumFractionDigits: 2, minimumFractionDigits: 2 })} zł`;
+    const usd = (v) => `${v.toLocaleString('pl-PL', { maximumFractionDigits: v < 1 ? 3 : 2, minimumFractionDigits: 2 })} $`;
+    const b = c.balance;
+    const low = b && b.remainingUsd < 2;
+    const max = Math.max(0.0001, ...c.history.map((d) => d.usd));
+    el.innerHTML = `
+      ${head('Kredyty', 'Ile Jarvis wydaje na mózg AI (Claude API) i ile zostało na koncie.')}
+      <section class="credits">
+        <div class="credits__main${low ? ' credits__main--low' : ''}">
+          ${b ? `
+            <span class="credits__label">Zostało (szacunkowo)</span>
+            <strong class="credits__big">${usd(b.remainingUsd)}</strong>
+            <span class="credits__sub">${zl(b.remainingUsd)} · z ${usd(b.setUsd)} wpisanych ${new Date(b.setAt).toLocaleDateString('pl-PL')}</span>
+            <span class="credits__sub">${b.daysLeft != null ? `Przy obecnym tempie starczy na ok. <b>${b.daysLeft} dni</b>.` : 'Za mało danych, żeby policzyć, na ile starczy.'}${low ? ' <b>Czas doładować.</b>' : ''}</span>`
+          : `
+            <span class="credits__label">Saldo nieznane</span>
+            <span class="credits__sub">Wpisz poniżej kwotę, którą widzisz w konsoli Claude – od tej chwili Jarvis będzie odliczał każde zapytanie.</span>`}
+        </div>
+        <div class="credits__stats">
+          <div><span>Dziś</span><b>${usd(c.todayUsd)}</b><small>${zl(c.todayUsd)}</small></div>
+          <div><span>Ten miesiąc</span><b>${usd(c.monthUsd)}</b><small>${zl(c.monthUsd)}</small></div>
+          <div><span>Średnio dziennie</span><b>${usd(c.avgDailyUsd)}</b><small>ostatnie 7 dni</small></div>
+        </div>
+        ${c.history.length ? `<div class="credits__chart" aria-label="Wydatki dzienne">${c.history.map((d) => `<i style="height:${Math.max(3, (d.usd / max) * 100)}%" title="${d.date}: ${usd(d.usd)} · ${d.calls} zapytań${d.searches ? ` · ${d.searches} wyszukiwań` : ''}"></i>`).join('')}</div>` : ''}
+        <form class="credits__form" id="credForm">
+          <label for="credUsd">Saldo z konsoli ($)</label>
+          <input id="credUsd" inputmode="decimal" placeholder="np. 10 albo 4,75" value="">
+          <button class="btn-primary" type="submit">Zapisz saldo</button>
+        </form>
+        <p class="credits__note">Dokładne saldo zawsze zobaczysz w konsoli: <a href="${c.billingUrl}" target="_blank" rel="noopener">platform.claude.com → Billing</a>. Anthropic nie udostępnia salda przez zwykły klucz API, więc Jarvis liczy koszt każdej odpowiedzi sam (tokeny × cennik). Po doładowaniu wpisz nową kwotę. Kurs: 1 $ ≈ ${c.usdPln} zł. Zlecenia dla Claude Code idą z Twojego planu Claude, nie z tych kredytów.</p>
+      </section>`;
+    el.querySelector('#credForm').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const v = el.querySelector('#credUsd').value.trim();
+      if (!v) return;
+      try { await api('/api/credits', { usd: v }); toast('💳 Saldo zapisane.'); kredyty(el); }
+      catch (e) { toast(e.message || 'Nie udało się zapisać.'); }
+    };
+  }
+
   // ---------- Rozmowa ----------
   let chatEl = null;
   const bubble = (m) => `
@@ -359,5 +402,5 @@
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   };
 
-  window.JarvisPages = { rozmowa, wydatki, zadania, notatki, wiedza, pamiec, rozmowaPending: (t) => rozmowa.pending(t) };
+  window.JarvisPages = { rozmowa, wydatki, zadania, notatki, wiedza, pamiec, kredyty, rozmowaPending: (t) => rozmowa.pending(t) };
 })();

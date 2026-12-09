@@ -605,3 +605,29 @@ a.wordmark { text-decoration: none; }
 .wake--on { color: var(--teal); border-color: var(--teal); box-shadow: 0 0 18px oklch(84% 0.13 172 / 0.25); }
 .wake--on svg { animation: blink 1.6s ease-in-out infinite; }
 .wake__heard { min-height: 1.4em; margin: var(--space-xs) 0 0; color: var(--ink-3); font-size: 0.875rem; font-style: italic; text-align: center; max-width: 36ch; }
+
+/* ---------- Kredyty ---------- */
+.credits { display: grid; gap: var(--space-lg); }
+.credits__main { display: grid; gap: var(--space-xs); padding: var(--space-xl); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.credits__main--low { border-color: var(--accent); box-shadow: var(--glow); }
+.credits__label { font-family: var(--font-hud); font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); }
+.credits__big { font-family: var(--font-display); font-size: clamp(2.2rem, 8vw, 3.4rem); color: var(--accent-ink); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.credits__sub { color: var(--ink-2); }
+.credits__stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-md); }
+.credits__stats div { display: grid; gap: 2px; padding: var(--space-lg); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.credits__stats span, .credits__stats small { color: var(--ink-3); font-size: 0.8rem; }
+.credits__stats b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.credits__chart { display: flex; align-items: flex-end; gap: 3px; height: 90px; padding: var(--space-md); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.credits__chart i { flex: 1; min-width: 4px; background: var(--accent); border-radius: 2px 2px 0 0; opacity: 0.85; }
+.credits__form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); }
+.credits__form label { color: var(--ink-2); }
+.credits__form input { flex: 1 1 0; min-width: 0; width: auto; }
+.credits__note { color: var(--ink-3); font-size: 0.85rem; line-height: 1.5; }
+.credits__note a { color: var(--accent-ink); }
+.credits__form button { white-space: nowrap; width: auto; height: 44px; padding: 0 var(--space-xl); border-radius: 999px; font-size: 0.95rem; }
+@media (max-width: 560px) {
+  .credits__stats { gap: var(--space-sm); }
+  .credits__stats div { padding: var(--space-md); }
+  .credits__stats b { font-size: 1rem; }
+  .credits__form label { flex-basis: 100%; }
+}
