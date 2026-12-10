@@ -567,8 +567,8 @@ else showLogin();
 /* ---------- Rozmowa głosowa ----------
    Komputer: włączasz nasłuch → „Cześć Jarvis …” → rozmowa.
    iPhone: stukasz przycisk → od razu rozmowa (Apple nie pozwala słuchać w tle).
-   W rozmowie Jarvis słucha cały czas, a polecenie wysyła dopiero, gdy na końcu powiesz
-   „działaj Jarvis”. Po odpowiedzi słucha dalej. Koniec: „koniec” / „to wszystko”, stuknięcie albo 90 s ciszy. */
+   W rozmowie Jarvis słucha cały czas: odpowiada po 5 s ciszy albo od razu, gdy na końcu
+   powiesz „działaj Jarvis” / „odpowiedz”. Po odpowiedzi słucha dalej. Koniec: „koniec” / „to wszystko”, stuknięcie albo 90 s ciszy. */
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const btn = $('wake');
@@ -582,10 +582,12 @@ else showLogin();
   const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   // Koniec wypowiedzi = „działaj Jarvis” (Jarvis słucha do skutku, przerwy nie przeszkadzają)
   const W = '(?:j|dz|dzj|cz|g|d)?[ae]r\\s?(?:v|w|u|f)\\w*';
-  // „działaj Jarvis”, „działaj”, a też źle rozpoznane „działa Jarvis”
-  const GO = new RegExp(`(?:^|\\s)(?:dzi?alaj(?:\\s*[,.!]?\\s*${W})?|dzi?ala\\s*[,.!]?\\s*${W})[\\s.,!?]*$`);
+  // Szybkie wysłanie: „działaj Jarvis”, „odpowiedz (mi)”, „dawaj”, „wyślij”, „zrób to” (też źle rozpoznane „działa Jarvis”)
+  const GO_WORD = '(?:dzi?alaj|odpowiedz(?:\\s+mi)?(?:\\s+na\\s+(?:to\\s+)?pytanie)?|dawaj|wyslij|zrob\\s+to|lec|jedziesz)';
+  const GO = new RegExp(`(?:^|\\s)(?:${GO_WORD}(?:\\s*[,.!]?\\s*${W})?|dzi?ala\\s*[,.!]?\\s*${W})[\\s.,!?]*$`);
+  const GO_ONLY = new RegExp(`^[\\s,.!?]*(?:${GO_WORD}(?:\\s*[,.!]?\\s*${W})?|dzi?ala\\s*[,.!]?\\s*${W})[\\s.,!?]*$`);
+  const PAUSE_MS = 5000; // bez słowa „działaj” – odpowiedź po 5 s ciszy
   const GO_WAIT = 900; // chwila na dokończenie „…Jarvis”
-  const HINT_MS = 15000;
   const IDLE_MS = 180000;
   btn.hidden = false;
 
@@ -906,8 +908,7 @@ else showLogin();
     } else if (END.test(f)) {
       silenceT = setTimeout(submit, 1500);
     } else {
-      // przypomnienie, gdyby szef zapomniał powiedzieć „działaj Jarvis”
-      silenceT = setTimeout(() => { if (mode === 'talk' && said()) heard.textContent = `${heard.textContent}  · powiedz „działaj Jarvis”, gdy skończysz`; }, HINT_MS);
+      silenceT = setTimeout(submit, PAUSE_MS);
     }
   }
 
@@ -915,15 +916,17 @@ else showLogin();
     if (busy || speaking || mode !== 'talk') return;
     let t = said();
     const goEnd = GO.test(fold(t));
-    if (!goEnd && !END.test(fold(t))) return; // bez „działaj Jarvis” nic nie wysyłamy
     buffer = ''; session = ''; lastHeard = '';
     stopRec();
     if (goEnd) {
       // odcinamy końcowe „działaj (Jarvis)” – liczymy słowa w wersji bez polskich znaków
+      // odcinamy końcową frazę („działaj Jarvis”, „odpowiedz mi” …) – najdłuższą pasującą, max 4 słowa
       const words = t.split(/\s+/);
-      let cut = words.length;
-      while (cut > 0 && !/^dzi?alaj?[,.!]*$/.test(fold(words[cut - 1]))) cut--;
-      t = words.slice(0, Math.max(0, cut - 1)).join(' ').replace(/[\s,.!?]+$/, '');
+      let start = words.length;
+      for (let k = Math.max(0, words.length - 4); k < words.length; k++) {
+        if (GO_ONLY.test(fold(words.slice(k).join(' ')))) { start = k; break; }
+      }
+      t = words.slice(0, Math.max(0, start)).join(' ').replace(/[\s,.!?]+$/, '');
     }
     if (woke) {
       // wszystko do „Jarvis” włącznie to powitanie, nie polecenie
@@ -977,7 +980,7 @@ else showLogin();
     if (mode !== 'off') return setMode('off');
     fails = 0;
     if (isIOS) {
-      heard.textContent = 'Mów śmiało. Na końcu powiedz „działaj Jarvis”.';
+      heard.textContent = 'Mów śmiało – odpowiem po 5 s ciszy albo od razu po „działaj Jarvis”.';
       setMode('talk');
     } else {
       setMode('wake');
