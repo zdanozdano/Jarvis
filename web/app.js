@@ -672,6 +672,7 @@ else showLogin();
     return out;
   };
   let elevenOff = false;
+  document.addEventListener('jarvis:tts-on', () => { elevenOff = false; if (state) state.tts = true; });
   const player = new Audio();
   player.preload = 'auto';
   player.setAttribute('playsinline', '');

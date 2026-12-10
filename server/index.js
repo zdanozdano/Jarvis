@@ -36,6 +36,7 @@ if (process.env.CREDITS_BALANCE_USD && store.state.credits?.source !== process.e
   } catch (e) { console.error('[kredyty]', e.message); }
 }
 console.log(`[store] dane: ${store.backendName}`);
+TTS.setPanelKey(store.state.secrets?.elevenlabs);
 try {
   const seeded = await seedKnowledge(store);
   const n = seeded.added.length + seeded.updated.length + seeded.removed.length;
@@ -206,6 +207,17 @@ app.get('/api/voice', auth, async (_req, res) => {
     if (voices.status === 'rejected') out.error = voices.reason.message;
   }
   res.json(out);
+});
+// Klucz ElevenLabs wklejony w panelu (gdy nie ma go w Renderze)
+app.post('/api/voice/key', auth, async (req, res) => {
+  try {
+    const k = await TTS.checkKey(req.body?.key);
+    store.state.secrets = { ...(store.state.secrets || {}), elevenlabs: k };
+    TTS.setPanelKey(k);
+    store.save();
+    console.log('[tts] klucz ElevenLabs zapisany z panelu');
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e.message }); }
 });
 app.post('/api/voice', auth, (req, res) => {
   const id = String(req.body?.voiceId || '').trim();

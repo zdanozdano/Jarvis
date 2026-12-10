@@ -8,7 +8,10 @@
 const BASE = 'https://api.elevenlabs.io/v1';
 export const DEFAULT_VOICE = 'onwK4e9ZLuTAKqWW03F9'; // Daniel
 const MODEL = () => process.env.ELEVENLABS_MODEL || 'eleven_flash_v2_5';
-const KEY = () => (process.env.ELEVENLABS_API_KEY || '').trim();
+// Klucz: z Rendera (ELEVENLABS_API_KEY) albo wklejony w panelu (zapisany w magazynie, nigdy nie wysyłany do przeglądarki)
+let panelKey = '';
+export const setPanelKey = (k) => { panelKey = String(k || '').trim(); };
+const KEY = () => (process.env.ELEVENLABS_API_KEY || '').trim() || panelKey;
 
 let fetchImpl = (...a) => fetch(...a);
 export const _setFetch = (f) => (fetchImpl = f);
@@ -45,6 +48,15 @@ export async function synthesize(state, text) {
     throw apiError(res.status, body);
   }
   return { audio: Buffer.from(await res.arrayBuffer()), type: res.headers.get('content-type') || 'audio/mpeg' };
+}
+
+/** Sprawdza klucz przed zapisaniem (pobranie danych konta). */
+export async function checkKey(key) {
+  const k = String(key || '').trim();
+  if (!/^[A-Za-z0-9_\-]{20,120}$/.test(k)) throw new Error('To nie wygląda na klucz ElevenLabs.');
+  const res = await fetchImpl(`${BASE}/voices`, { headers: { 'xi-api-key': k } });
+  if (!res.ok) throw apiError(res.status, await res.json().catch(() => null));
+  return k;
 }
 
 /** Lista głosów z konta (gotowe + własne). */

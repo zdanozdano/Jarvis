@@ -1,6 +1,6 @@
 // Service worker: panel działa jak aplikacja i otwiera się szybko.
 // Pliki panelu: najpierw sieć, w razie braku – kopia. API zawsze z sieci.
-const CACHE = 'jarvis-v15';
+const CACHE = 'jarvis-v16';
 const SHELL = ['/', '/app.css', '/pages.js', '/app.js', '/orb.js', '/manifest.webmanifest', '/icons/icon.svg'];
 
 self.addEventListener('install', (e) => {

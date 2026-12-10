@@ -380,7 +380,24 @@
     if (!v.enabled) {
       box.innerHTML = `
         <span class="credits__label">Głos Jarvisa</span>
-        <p class="credits__sub">Teraz mówi głosem przeglądarki. Żeby mówił głosem z ElevenLabs, dodaj klucz <code>ELEVENLABS_API_KEY</code> w Renderze (Environment).</p>`;
+        <p class="credits__sub">Teraz mówi głosem przeglądarki. Wklej klucz API z ElevenLabs (elevenlabs.io → Settings → API Keys), a Jarvis zacznie mówić jego głosem. Klucz zostaje na serwerze – nie pokaże się już w panelu.</p>
+        <form class="credits__form" id="keyForm">
+          <input id="keyIn" type="password" autocomplete="off" placeholder="Klucz ElevenLabs (sk_…)">
+          <button class="btn-primary" type="submit">Podłącz</button>
+        </form>`;
+      box.querySelector('#keyForm').onsubmit = async (ev) => {
+        ev.preventDefault();
+        const key = box.querySelector('#keyIn').value.trim();
+        if (!key) return;
+        try {
+          await api('/api/voice/key', { key });
+          box.querySelector('#keyIn').value = '';
+          toast('🔊 ElevenLabs podłączony.');
+          if (window.state) window.state.tts = true;
+          document.dispatchEvent(new CustomEvent('jarvis:tts-on'));
+          voiceSection(box);
+        } catch (e) { toast(e.message); }
+      };
       return;
     }
     const u = v.usage;
