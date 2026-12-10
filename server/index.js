@@ -3,6 +3,7 @@
 import { creditsStatus, setBalance } from './usage.js';
 import * as Push from './push.js';
 import * as Files from './files.js';
+import * as TTS from './tts.js';
 import express from 'express';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -105,6 +106,7 @@ app.get('/api/state', auth, (_req, res) => {
     brain: brainEnabled(),
     memoryCount: (s.memory || []).length,
     pushDevices: Push.devices(s).map((d) => d.device),
+    tts: TTS.ttsEnabled(),
     kbCount: (s.kb || []).length,
     tasks: openTasks(s),
     upcoming: upcoming(s, now, { days: 7 }).map((i) => ({ at: i.at.toISOString(), kind: i.kind, text: i.label })),
@@ -184,6 +186,33 @@ app.post('/api/push/test', auth, async (_req, res) => {
     const n = await Push.sendPush(store, '🔔 Jarvis\nPowiadomienia działają. Tak dostaniesz poranny plan, podsumowanie dnia i przypomnienia.');
     res.json({ ok: true, sent: n });
   } catch (e) { res.status(400).json({ error: e.message }); }
+});
+// Głos ElevenLabs
+app.post('/api/tts', auth, async (req, res) => {
+  try {
+    const { audio, type } = await TTS.synthesize(store.state, req.body?.text);
+    res.set({ 'Content-Type': type, 'Cache-Control': 'no-store' }).send(audio);
+  } catch (e) {
+    console.error('[tts]', e.message);
+    res.status(e.status === 401 ? 402 : 502).json({ error: e.message });
+  }
+});
+app.get('/api/voice', auth, async (_req, res) => {
+  const out = { enabled: TTS.ttsEnabled(), voiceId: TTS.voiceFor(store.state), voices: [], usage: null };
+  if (out.enabled) {
+    const [voices, usage] = await Promise.allSettled([TTS.listVoices(), TTS.ttsUsage()]);
+    out.voices = voices.status === 'fulfilled' ? voices.value : [];
+    out.usage = usage.status === 'fulfilled' ? usage.value : null;
+    if (voices.status === 'rejected') out.error = voices.reason.message;
+  }
+  res.json(out);
+});
+app.post('/api/voice', auth, (req, res) => {
+  const id = String(req.body?.voiceId || '').trim();
+  if (!/^[A-Za-z0-9]{10,40}$/.test(id)) return res.status(400).json({ error: 'Zły identyfikator głosu.' });
+  store.state.settings.voiceId = id;
+  store.save();
+  res.json({ ok: true, voiceId: id });
 });
 app.get('/api/credits', auth, (_req, res) => res.json(creditsStatus(store.state, new Date())));
 app.post('/api/credits', auth, (req, res) => {

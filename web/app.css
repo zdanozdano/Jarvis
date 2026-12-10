@@ -657,3 +657,8 @@ a.wordmark { text-decoration: none; }
 .msg__files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .msg__files img { max-width: 200px; max-height: 200px; border-radius: 10px; display: block; }
 .msg__files a.msg__file { display: inline-block; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; font-size: 0.85rem; }
+
+/* ---------- Głos ---------- */
+.voice { display: grid; gap: var(--space-sm); padding: var(--space-xl); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.voice select { flex: 1 1 200px; min-width: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper-2); color: var(--ink); }
+.voice .btn-primary { width: auto; padding: 0 var(--space-xl); border-radius: 999px; font-size: 0.95rem; }

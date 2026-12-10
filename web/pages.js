@@ -360,14 +360,55 @@
           <input id="credUsd" inputmode="decimal" placeholder="np. 10 albo 4,75" value="">
           <button class="btn-primary" type="submit">Zapisz saldo</button>
         </form>
+        <div class="voice" id="voiceBox"><p class="credits__sub">Sprawdzam głos ElevenLabs…</p></div>
         <p class="credits__note">Dokładne saldo zawsze zobaczysz w konsoli: <a href="${c.billingUrl}" target="_blank" rel="noopener">platform.claude.com → Billing</a>. Anthropic nie udostępnia salda przez zwykły klucz API, więc Jarvis liczy koszt każdej odpowiedzi sam (tokeny × cennik). Po doładowaniu wpisz nową kwotę. Kurs: 1 $ ≈ ${c.usdPln} zł. Zlecenia dla Claude Code idą z Twojego planu Claude, nie z tych kredytów.</p>
       </section>`;
+    voiceSection(el.querySelector('#voiceBox'));
     el.querySelector('#credForm').onsubmit = async (ev) => {
       ev.preventDefault();
       const v = el.querySelector('#credUsd').value.trim();
       if (!v) return;
       try { await api('/api/credits', { usd: v }); toast('💳 Saldo zapisane.'); kredyty(el); }
       catch (e) { toast(e.message || 'Nie udało się zapisać.'); }
+    };
+  }
+
+  // Głos ElevenLabs: stan, kredyty i wybór głosu
+  async function voiceSection(box) {
+    let v;
+    try { v = await api('/api/voice'); } catch (e) { box.innerHTML = `<p class="credits__sub">Głos: ${esc(e.message)}</p>`; return; }
+    if (!v.enabled) {
+      box.innerHTML = `
+        <span class="credits__label">Głos Jarvisa</span>
+        <p class="credits__sub">Teraz mówi głosem przeglądarki. Żeby mówił głosem z ElevenLabs, dodaj klucz <code>ELEVENLABS_API_KEY</code> w Renderze (Environment).</p>`;
+      return;
+    }
+    const u = v.usage;
+    const left = u && u.limit ? Math.max(0, u.limit - u.used) : null;
+    const opts = v.voices.length ? v.voices : [{ id: v.voiceId, name: 'Domyślny (Daniel)', desc: '' }];
+    box.innerHTML = `
+      <span class="credits__label">Głos Jarvisa · ElevenLabs</span>
+      ${u?.error ? `<p class="credits__sub">⚠️ ${esc(u.error)}</p>` : left != null ? `<p class="credits__sub">Zostało <b>${left.toLocaleString('pl-PL')}</b> z ${u.limit.toLocaleString('pl-PL')} kredytów w tym miesiącu${u.resetAt ? ` (odnowienie ${new Date(u.resetAt).toLocaleDateString('pl-PL')})` : ''} · plan ${esc(u.tier || '')}. Krótka odpowiedź to ok. 50–150 kredytów.</p>` : ''}
+      ${v.error ? `<p class="credits__sub">⚠️ ${esc(v.error)}</p>` : ''}
+      <div class="credits__form">
+        <label for="voiceSel">Głos</label>
+        <select id="voiceSel">${opts.map((o) => `<option value="${esc(o.id)}"${o.id === v.voiceId ? ' selected' : ''}>${esc(o.name)}${o.desc ? ` – ${esc(o.desc)}` : ''}</option>`).join('')}</select>
+        <button class="btn-ghost" type="button" id="voiceTry">Posłuchaj</button>
+        <button class="btn-primary" type="button" id="voiceSave">Zapisz głos</button>
+      </div>`;
+    const sel = box.querySelector('#voiceSel');
+    const audio = new Audio();
+    box.querySelector('#voiceTry').onclick = async () => {
+      try {
+        await api('/api/voice', { voiceId: sel.value });
+        const res = await fetch('/api/tts', { method: 'POST', headers: { Authorization: 'Bearer ' + encodeURIComponent(localStorage.getItem('jarvis_pw') || ''), 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Dzień dobry, szefie. Wszystkie systemy działają. W czym mogę pomóc?' }) });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Błąd głosu');
+        audio.src = URL.createObjectURL(await res.blob());
+        await audio.play();
+      } catch (e) { toast(e.message); }
+    };
+    box.querySelector('#voiceSave').onclick = async () => {
+      try { await api('/api/voice', { voiceId: sel.value }); toast('🔊 Głos zapisany.'); } catch (e) { toast(e.message); }
     };
   }
 

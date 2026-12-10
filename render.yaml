@@ -39,3 +39,5 @@ services:
         sync: false
       - key: VAPID_PRIVATE_KEY
         sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false

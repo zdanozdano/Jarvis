@@ -567,8 +567,8 @@ else showLogin();
 /* ---------- Rozmowa głosowa ----------
    Komputer: włączasz nasłuch → „Cześć Jarvis …” → rozmowa.
    iPhone: stukasz przycisk → od razu rozmowa (Apple nie pozwala słuchać w tle).
-   W rozmowie Jarvis słucha cały czas i odpowiada dopiero po 5 s ciszy. Po odpowiedzi
-   słucha dalej, bez „Jarvis”. Koniec: „koniec” / „to wszystko”, stuknięcie albo 90 s ciszy. */
+   W rozmowie Jarvis słucha cały czas, a polecenie wysyła dopiero, gdy na końcu powiesz
+   „działaj Jarvis”. Po odpowiedzi słucha dalej. Koniec: „koniec” / „to wszystko”, stuknięcie albo 90 s ciszy. */
 (() => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const btn = $('wake');
@@ -580,8 +580,13 @@ else showLogin();
   const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isSafari = /safari/i.test(ua) && !/chrome|crios|chromium|android|edg|fxios/i.test(ua);
   const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  const PAUSE_MS = 5000;
-  const IDLE_MS = 90000;
+  // Koniec wypowiedzi = „działaj Jarvis” (Jarvis słucha do skutku, przerwy nie przeszkadzają)
+  const W = '(?:j|dz|dzj|cz|g|d)?[ae]r\\s?(?:v|w|u|f)\\w*';
+  // „działaj Jarvis”, „działaj”, a też źle rozpoznane „działa Jarvis”
+  const GO = new RegExp(`(?:^|\\s)(?:dzi?alaj(?:\\s*[,.!]?\\s*${W})?|dzi?ala\\s*[,.!]?\\s*${W})[\\s.,!?]*$`);
+  const GO_WAIT = 900; // chwila na dokończenie „…Jarvis”
+  const HINT_MS = 15000;
+  const IDLE_MS = 180000;
   btn.hidden = false;
 
   const NO_SR = isIOS
@@ -607,14 +612,6 @@ else showLogin();
   let rec = null, speaking = false, busy = false, needTap = false, fails = 0;
   let buffer = '', session = '', woke = false;
   let silenceT = null, idleT = null;
-  // Chrome umie rozpoznawać mowę na komputerze (bez sieci) – zapas, gdy usługa Google nie odpowiada
-  let localOk = false, useLocal = false;
-  try {
-    SR.available?.({ langs: ['pl-PL'], processLocally: true }).then((a) => {
-      localOk = a === 'available';
-      if (a === 'downloadable') SR.install?.({ langs: ['pl-PL'], processLocally: true }).then((ok) => { localOk = Boolean(ok); }).catch(() => {});
-    }).catch(() => {});
-  } catch { /* stara przeglądarka */ }
   const said = () => `${buffer} ${session}`.replace(/\s+/g, ' ').trim();
 
   // Głos: najlepszy dostępny polski
@@ -663,6 +660,49 @@ else showLogin();
     return out.length ? out : ['Gotowe.'];
   };
   const isChromeDesktop = /chrome|chromium|edg/i.test(ua) && !/android|mobile/i.test(ua);
+  // ElevenLabs: większe kawałki (lepsza intonacja, mniej zapytań)
+  const SEP = ' ';
+  const groups = (parts) => {
+    const out = []; // { text, start } – start = indeks pierwszego zdania
+    parts.forEach((p, idx) => {
+      const last = out.at(-1);
+      if (last && (last.text + SEP + p).length <= 400) last.text += SEP + p;
+      else out.push({ text: p, start: idx });
+    });
+    return out;
+  };
+  let elevenOff = false;
+  const player = new Audio();
+  player.preload = 'auto';
+  player.setAttribute('playsinline', '');
+  async function ttsAudio(text) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + encodeURIComponent(pw), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+        signal: ctl.signal,
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `TTS ${res.status}`);
+      return URL.createObjectURL(await res.blob());
+    } finally { clearTimeout(t); }
+  }
+  function playUrl(url, text) {
+    return new Promise((ok) => {
+      let over = false;
+      const end = () => { if (over) return; over = true; clearTimeout(guard); player.onended = player.onerror = null; ok(); };
+      const guard = setTimeout(end, 6000 + text.length * 120);
+      player.onended = end;
+      player.onerror = () => { jarvisDiag('audio-error', player.error?.code); end(); };
+      player.src = url;
+      player.play().catch((e) => { jarvisDiag('audio-play', e.message); end(); });
+    });
+  }
+  // iPhone: dźwięk musi zostać „odblokowany” dotknięciem
+  const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+  const unlockAudio = () => { try { player.src = SILENT; player.play().catch(() => {}); } catch { /* ok */ } };
   let speakId = 0;
   let stopSpeaking = null;
 
@@ -711,6 +751,37 @@ else showLogin();
         const guard = setTimeout(end, 3000 + t.length * 110);
         speechSynthesis.speak(u);
       };
+      // Głos ElevenLabs (gdy podłączony); przy błędzie reszta idzie głosem przeglądarki
+      if (state?.tts && !elevenOff) {
+        const big = groups(parts);
+        const fetchPart = (k) => {
+          if (k >= big.length) return Promise.resolve(null);
+          const pr = ttsAudio(big[k].text);
+          pr.catch(() => {}); // błąd obsłużymy przy odtwarzaniu
+          return pr;
+        };
+        (async () => {
+          let pending = fetchPart(0);
+          for (let k = 0; k < big.length; k++) {
+            if (id !== speakId || finished) return;
+            let url;
+            try { url = await pending; }
+            catch (e) {
+              jarvisDiag('eleven', e.message);
+              if (/kredyty|klucz/i.test(e.message)) elevenOff = true;
+              // reszta wypowiedzi głosem przeglądarki
+              i = big[k].start;
+              return next();
+            }
+            pending = fetchPart(k + 1); // następny kawałek pobiera się, gdy ten gra
+            if (id !== speakId || finished) return;
+            await playUrl(url, big[k].text);
+            URL.revokeObjectURL(url);
+          }
+          done();
+        })();
+        return;
+      }
       next();
     });
   }
@@ -719,6 +790,7 @@ else showLogin();
   function shutUp() {
     speakId++;
     speechSynthesis.cancel();
+    try { player.pause(); } catch { /* ok */ }
     stopSpeaking?.();
   }
 
@@ -747,7 +819,6 @@ else showLogin();
     // Safari źle znosi tryb ciągły – słucha zdanie po zdaniu, a my wznawiamy
     r.continuous = !isSafari;
     r.interimResults = true;
-    if (useLocal) { try { r.processLocally = true; } catch { /* brak wsparcia */ } }
     let gotResult = false;
     r.onresult = (ev) => {
       if (rec !== r) return;
@@ -771,7 +842,6 @@ else showLogin();
       } else if (ev.error === 'network' || ev.error === 'language-not-supported') {
         // Usługa rozpoznawania mowy (Google w Chrome) chwilowo nie odpowiada – ponawiamy z przerwą
         fails++;
-        if (fails >= 2 && localOk) useLocal = true;
         if (fails >= 6) {
           setMode('off');
           typeOut(navigator.brave ? NO_SR : '🎤 Rozpoznawanie mowy w tej przeglądarce przestało odpowiadać (to usługa Google w Chrome). Sprawdź internet i włącz rozmowę jeszcze raz – a w międzyczasie pisz w pasku.');
@@ -828,19 +898,37 @@ else showLogin();
     }
     resetIdle();
     clearTimeout(silenceT);
-    silenceT = setTimeout(submit, PAUSE_MS);
+    const f = fold(t);
+    if (GO.test(f)) {
+      heard.textContent = `▶ „${t.length > 140 ? '…' + t.slice(-140) : t}”`;
+      silenceT = setTimeout(submit, GO_WAIT);
+    } else if (END.test(f)) {
+      silenceT = setTimeout(submit, 1500);
+    } else {
+      // przypomnienie, gdyby szef zapomniał powiedzieć „działaj Jarvis”
+      silenceT = setTimeout(() => { if (mode === 'talk' && said()) heard.textContent = `${heard.textContent}  · powiedz „działaj Jarvis”, gdy skończysz`; }, HINT_MS);
+    }
   }
 
   async function submit() {
     if (busy || speaking || mode !== 'talk') return;
     let t = said();
+    const goEnd = GO.test(fold(t));
+    if (!goEnd && !END.test(fold(t))) return; // bez „działaj Jarvis” nic nie wysyłamy
     buffer = ''; session = ''; lastHeard = '';
     stopRec();
+    if (goEnd) {
+      // odcinamy końcowe „działaj (Jarvis)” – liczymy słowa w wersji bez polskich znaków
+      const words = t.split(/\s+/);
+      let cut = words.length;
+      while (cut > 0 && !/^dzi?alaj?[,.!]*$/.test(fold(words[cut - 1]))) cut--;
+      t = words.slice(0, Math.max(0, cut - 1)).join(' ').replace(/[\s,.!?]+$/, '');
+    }
     if (woke) {
-      // wszystko do słowa „Jarvis” włącznie to powitanie, nie polecenie
+      // wszystko do „Jarvis” włącznie to powitanie, nie polecenie
       const words = t.split(/\s+/);
       const idx = words.findIndex((w) => isWake(fold(w)));
-      t = words.slice(idx + 1).join(' ').replace(/^[\s,.!?]+/, '');
+      if (idx >= 0) t = words.slice(idx + 1).join(' ').replace(/^[\s,.!?]+/, '');
       woke = false;
     }
     if (!t || t.length < 2) return speak('Słucham, szefie.');
@@ -882,12 +970,13 @@ else showLogin();
   btn.addEventListener('click', () => {
     // dotknięcie „odblokowuje” mowę i mikrofon w Safari
     try { speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch { /* ok */ }
+    unlockAudio();
     if (needTap) { needTap = false; ui(); startRec(); return; }
     if (speaking) { shutUp(); return; } // stuknięcie w trakcie mówienia = przerwij i słuchaj
     if (mode !== 'off') return setMode('off');
     fails = 0;
     if (isIOS) {
-      heard.textContent = 'Mów – odpowiem po 5 s ciszy.';
+      heard.textContent = 'Mów śmiało. Na końcu powiedz „działaj Jarvis”.';
       setMode('talk');
     } else {
       setMode('wake');
