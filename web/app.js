@@ -589,6 +589,7 @@ else showLogin();
   const PAUSE_MS = 5000; // bez słowa „działaj” – odpowiedź po 5 s ciszy
   const GO_WAIT = 900; // chwila na dokończenie „…Jarvis”
   const IDLE_MS = 180000;
+  const MAX_TALK_MS = 60000; // najdłuższa jedna wypowiedź – potem odpowiadam i tak
   btn.hidden = false;
 
   const NO_SR = isIOS
@@ -605,6 +606,8 @@ else showLogin();
   }
 
   const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+  // porównywanie treści bez wielkości liter, znaków i interpunkcji
+  const norm = (t) => fold(String(t)).replace(/[^a-z0-9]+/g, ' ').trim();
   // „Jarvis” bywa rozpoznawany różnie: Jarvis, Jarwis, Jaruś, Dżarwis, Czarwis, Jervis, „jar vis”
   const WAKE = /\b(?:j|dz|dzj|cz|g|d)?[ae]r\s?(?:v|w|u|f)\w*/;
   const isWake = (w) => WAKE.test(w) && !/^(jarmark|darmo|czarn|garnek|jaruzel)/.test(w);
@@ -827,9 +830,12 @@ else showLogin();
       if (rec !== r) return;
       let t = '';
       for (const x of ev.results) t += x[0].transcript;
-      session = t;
       gotResult = true;
       fails = 0;
+      // Safari (i czasem Chrome) po wznowieniu nasłuchu „powtarza” ostatnie zdanie – to nie nowe słowa
+      const k = norm(t);
+      if (k && buffer && (' ' + norm(buffer)).endsWith(' ' + k)) { session = ''; return; }
+      session = t;
       onSpeech();
     };
     r.onerror = (ev) => {
@@ -880,12 +886,28 @@ else showLogin();
   }
 
   let lastHeard = '';
+  let firstWordAt = 0;
+  let countT = null;
+  // Odliczanie widoczne na ekranie: „odpowiem za 3 s”
+  function countdown(ms) {
+    clearInterval(countT);
+    const until = Date.now() + ms;
+    const show = () => {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left <= 0 || busy || speaking || mode !== 'talk') return clearInterval(countT);
+      const t = said();
+      heard.textContent = `słyszę: „${t.length > 120 ? '…' + t.slice(-120) : t}” · odpowiem za ${left} s (stuknij, by od razu)`;
+    };
+    show();
+    countT = setInterval(show, 500);
+  }
   function onSpeech() {
     const t = said();
     if (!t || busy || speaking) return;
-    // ta sama treść drugi raz (Safari tak robi) nie przedłuża czekania
-    if (t === lastHeard) return;
-    lastHeard = t;
+    // ta sama treść drugi raz (inna wielkość liter, kropka) nie przedłuża czekania
+    const key = norm(t);
+    if (key === lastHeard) return;
+    lastHeard = key;
     heard.textContent = `słyszę: „${t.length > 140 ? '…' + t.slice(-140) : t}”`;
     if (mode === 'wake') {
       const words = t.split(/\s+/);
@@ -901,22 +923,31 @@ else showLogin();
     }
     resetIdle();
     clearTimeout(silenceT);
+    if (!firstWordAt) firstWordAt = Date.now();
     const f = fold(t);
     if (GO.test(f)) {
+      clearInterval(countT);
       heard.textContent = `▶ „${t.length > 140 ? '…' + t.slice(-140) : t}”`;
-      silenceT = setTimeout(submit, GO_WAIT);
+      silenceT = setTimeout(() => submit('słowo'), GO_WAIT);
     } else if (END.test(f)) {
-      silenceT = setTimeout(submit, 1500);
+      silenceT = setTimeout(() => submit('koniec'), 1500);
+    } else if (Date.now() - firstWordAt > MAX_TALK_MS) {
+      // bezpiecznik: szum w tle nie może trzymać nasłuchu w nieskończoność
+      silenceT = setTimeout(() => submit('limit'), 300);
     } else {
-      silenceT = setTimeout(submit, PAUSE_MS);
+      silenceT = setTimeout(() => submit('cisza'), PAUSE_MS);
+      countdown(PAUSE_MS);
     }
   }
 
-  async function submit() {
+  let submits = 0;
+  async function submit(why = 'cisza') {
+    clearInterval(countT);
     if (busy || speaking || mode !== 'talk') return;
     let t = said();
     const goEnd = GO.test(fold(t));
-    buffer = ''; session = ''; lastHeard = '';
+    if (submits++ < 3) jarvisDiag('voice-submit', `${why} ${Math.round((Date.now() - firstWordAt) / 1000)}s ${t.length} zn.`);
+    buffer = ''; session = ''; lastHeard = ''; firstWordAt = 0;
     stopRec();
     if (goEnd) {
       // odcinamy końcowe „działaj (Jarvis)” – liczymy słowa w wersji bez polskich znaków
@@ -959,10 +990,11 @@ else showLogin();
     mode = m;
     needTap = false;
     clearTimeout(silenceT);
+    clearInterval(countT);
     if (m === 'off') {
       clearTimeout(idleT);
       stopRec();
-      buffer = ''; session = ''; woke = false; lastHeard = '';
+      buffer = ''; session = ''; woke = false; lastHeard = ''; firstWordAt = 0;
       shutUp();
       heard.textContent = '';
     }
@@ -977,6 +1009,8 @@ else showLogin();
     unlockAudio();
     if (needTap) { needTap = false; ui(); startRec(); return; }
     if (speaking) { shutUp(); return; } // stuknięcie w trakcie mówienia = przerwij i słuchaj
+    // stuknięcie, gdy coś już powiedziałeś = wyślij od razu (nie czekaj 5 s)
+    if (mode === 'talk' && !busy && said()) { clearTimeout(silenceT); submit('stuknięcie'); return; }
     if (mode !== 'off') return setMode('off');
     fails = 0;
     if (isIOS) {
