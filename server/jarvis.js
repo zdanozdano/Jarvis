@@ -6,6 +6,7 @@ import { brainEnabled, think, describeError } from './brain.js';
 import { fireRoutine, logDelegation } from './claude-code.js';
 import { logChat } from './actions.js';
 import { findFile, publicUrl } from './files.js';
+import { sendDrafts, drafts, SEND_REMINDERS } from './mail.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 export const fmtTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -155,6 +156,21 @@ export async function handle(text, store, now = new Date(), { useBrain = brainEn
 
   // Propozycje Jarvisa (zlecenie dla Claude Code, mocniejsze myślenie) dotyczą tylko najbliższej odpowiedzi szefa.
   // O wysłaniu decyduje kod po wyraźnym „tak”, nie model.
+  // Maile: szkice przygotowane przez Jarvisa wychodzą dopiero po „tak” (30 min) albo po „wyślij przypomnienia / maile”
+  const mailIds = takeEmailConsent(store, text, now);
+  const sendAll = !mailIds && SEND_REMINDERS.test(text) && drafts(store.state).length > 0;
+  if (mailIds || sendAll) {
+    logChat(store, 'user', text, now, via, files);
+    let reply;
+    try {
+      reply = await sendDrafts(store, sendAll ? null : mailIds, now);
+    } catch (e) {
+      reply = `Nie udało się wysłać: ${e.message}`;
+    }
+    logChat(store, 'assistant', reply, now, via);
+    return { reply, changed: true };
+  }
+
   const job = takeDelegationConsent(store, text, now);
   const deep = takeDeepConsent(store, text, now);
   if (job) {
@@ -290,6 +306,16 @@ export function takeDeepConsent(store, text, now = new Date()) {
   store.save();
   const fresh = now - new Date(p.at) < 30 * 60 * 1000;
   return fresh && YES.test(text) ? p.level : null;
+}
+
+/** Zwraca id maili do wysłania, jeśli szef zgodził się na wysyłkę zaproponowaną przez Jarvisa (ważne 30 min, jedna odpowiedź). */
+export function takeEmailConsent(store, text, now = new Date()) {
+  const p = store.state.pendingEmails;
+  if (!p) return null;
+  delete store.state.pendingEmails;
+  store.save();
+  const fresh = now - new Date(p.at) < 30 * 60 * 1000;
+  return fresh && YES.test(text) && p.ids?.length ? p.ids : null;
 }
 
 /** Zwraca zlecenie do wysłania, jeśli szef zgodził się na propozycję Jarvisa (ważna 30 min, jedna odpowiedź). */

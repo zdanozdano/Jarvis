@@ -4,6 +4,8 @@ import { creditsStatus, setBalance } from './usage.js';
 import * as Push from './push.js';
 import * as Files from './files.js';
 import * as TTS from './tts.js';
+import * as CRM from './crm.js';
+import * as MAIL from './mail.js';
 import express from 'express';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -226,6 +228,72 @@ app.post('/api/voice', auth, (req, res) => {
   store.save();
   res.json({ ok: true, voiceId: id });
 });
+// ---------- Klienci: CRM w pamięci, poczta, płatności ----------
+const klienci = () => ({
+  crm: CRM.sourcesView(store.state),
+  mail: MAIL.mailView(store.state),
+  payments: MAIL.paymentsView(store.state, new Date()),
+  outbox: MAIL.outboxView(store.state),
+});
+const guard = (fn) => async (req, res) => {
+  try { res.json({ ...(await fn(req)), ...klienci() }); } catch (e) { res.status(400).json({ error: e.message }); }
+};
+app.get('/api/klienci', auth, (_req, res) => res.json(klienci()));
+app.post('/api/crm/import', auth, guard(async (req) => {
+  const f = Files.findFile(store.state, req.body?.fileId);
+  if (!f) throw new Error('Nie ma tego pliku – wgraj go jeszcze raz.');
+  const text = Buffer.from(await Files.readFileB64(store, f), 'base64').toString('utf8');
+  const src = await CRM.importText(store, { name: req.body?.name, text, filename: f.name }, new Date());
+  console.log(`[crm] wgrano ${src.name}: ${src.counts.firmy} firm, ${src.counts.telefony} tel.`);
+  return { done: `Wgrane: ${src.name} – ${src.counts.firmy} firm/kontaktów, ${src.counts.telefony} telefonów.` };
+}));
+app.post('/api/crm/supabase', auth, guard(async (req) => {
+  const src = await CRM.connectSupabase(store, req.body || {}, new Date());
+  console.log(`[crm] podłączono Supabase ${src.name}: ${src.counts.firmy} firm`);
+  return { done: `Podłączone: ${src.name} – ${src.counts.firmy} firm/kontaktów, ${src.counts.telefony} telefonów. Odświeżam co 30 min.` };
+}));
+app.post('/api/crm/:id/sync', auth, guard(async (req) => ({ done: (await CRM.syncLive(store, new Date(), { only: Number(req.params.id) })).join('\n') || 'To źródło to wgrany plik – wgraj nowszą kopię.' })));
+app.delete('/api/crm/:id', auth, guard(async (req) => {
+  if (!(await CRM.removeSource(store, req.params.id))) throw new Error('Nie ma takiego źródła.');
+  return { done: 'Usunięte.' };
+}));
+app.post('/api/mail', auth, guard(async (req) => {
+  const b = req.body || {};
+  MAIL.saveMailSettings(store, { apiKey: b.apiKey, fromEmail: b.fromEmail, fromName: b.fromName, signature: b.signature, autoReminders: b.autoReminders });
+  return { done: 'Zapisane.' };
+}));
+app.post('/api/mail/test', auth, guard(async () => {
+  const m = MAIL.mailSettings(store.state);
+  const d = MAIL.draftEmail(store, { to: m.fromEmail, subject: 'Test poczty Jarvisa', body: 'Cześć!\n\nTo test – jeśli widzisz tę wiadomość, Jarvis może wysyłać maile do Twoich klientów.' });
+  await MAIL.sendEmail(store, d.id);
+  return { done: `Test wysłany na ${m.fromEmail}.` };
+}));
+app.post('/api/payments', auth, guard(async (req) => {
+  const p = MAIL.addPayment(store, req.body || {}, new Date());
+  return { done: `Dodana płatność: ${p.client}.` };
+}));
+app.post('/api/payments/:id/paid', auth, guard(async (req) => { MAIL.markPaid(store, req.params.id); return { done: 'Zapłacone.' }; }));
+app.post('/api/payments/:id/remind', auth, guard(async (req) => {
+  const p = (store.state.payments || []).find((x) => x.id === Number(req.params.id));
+  if (!p) throw new Error('Nie ma takiej płatności.');
+  if (!p.email) throw new Error('Ten klient nie ma e-maila.');
+  const now = new Date();
+  const days = Math.round((now - new Date(`${p.due}T12:00:00`)) / 86400000);
+  const t = MAIL.reminderText(store.state, p, days < 0 ? 'przed' : days === 0 ? 'termin' : days >= 7 ? 'po7' : 'po3');
+  MAIL.draftEmail(store, { to: p.email, toName: p.client, subject: t.subject, body: t.body, kind: 'reminder', paymentId: p.id }, now);
+  return { done: 'Przypomnienie czeka w skrzynce – kliknij „Wyślij”.' };
+}));
+app.delete('/api/payments/:id', auth, guard(async (req) => {
+  if (!MAIL.removePayment(store, req.params.id)) throw new Error('Nie ma takiej płatności.');
+  return { done: 'Usunięta.' };
+}));
+app.post('/api/outbox/:id/send', auth, guard(async (req) => { const m = await MAIL.sendEmail(store, req.params.id); return { done: `Wysłane do ${m.to}.` }; }));
+app.post('/api/outbox/send-all', auth, guard(async () => ({ done: await MAIL.sendDrafts(store) })));
+app.delete('/api/outbox/:id', auth, guard(async (req) => {
+  if (!MAIL.deleteDraft(store, req.params.id)) throw new Error('Nie ma takiego szkicu.');
+  return { done: 'Usunięte.' };
+}));
+
 app.get('/api/credits', auth, (_req, res) => res.json(creditsStatus(store.state, new Date())));
 app.post('/api/credits', auth, (req, res) => {
   try {

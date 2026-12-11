@@ -543,5 +543,134 @@
     window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
   };
 
-  window.JarvisPages = { rozmowa, wydatki, zadania, notatki, wiedza, pamiec, kredyty, powiadomienia, rozmowaPending: (t, f) => rozmowa.pending(t, f) };
+  // ---------- Klienci: CRM w pamięci Jarvisa, płatności, poczta ----------
+  const fileToB64 = (file) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(file);
+  });
+  const dmy = (k) => (k ? k.split('-').reverse().join('.') : '');
+  const ago = (iso) => (iso ? new Date(iso).toLocaleString('pl-PL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+  const kw = (n) => `${Number(n).toLocaleString('pl-PL', { maximumFractionDigits: 2 })} zł`;
+
+  async function klienci(el) {
+    let d;
+    try { d = await api('/api/klienci'); } catch (e) { el.innerHTML = head('Klienci') + `<p class="empty">${esc(e.message)}</p>`; return; }
+    const open = d.payments.filter((p) => p.status === 'open');
+    const sumOpen = open.reduce((n, p) => n + p.amount, 0);
+    const draftsList = d.outbox.filter((m) => m.status !== 'sent');
+    const sent = d.outbox.filter((m) => m.status === 'sent').slice(0, 15);
+    el.innerHTML = head('Klienci', 'CRM w pamięci Jarvisa · płatności · maile') + `
+      <section class="kl">
+        <div class="kl__box">
+          <span class="credits__label">CRM w pamięci Jarvisa</span>
+          <p class="credits__sub">Jarvis czyta dane z Twoich CRM-ów wprost: firmy, osoby, telefony (od kogo), e-maile, notatki, zadania i spotkania. Pytaj go np. „kto z Krakowa ma telefon?”, „co wiem o firmie X?”, „napisz maila do…”.</p>
+          ${d.crm.length ? `<ul class="kl__list">${d.crm.map((c) => `
+            <li><div><span><b>${esc(c.name)}</b></span> <small>${c.kind === 'supabase' ? '🟢 na żywo' : c.kind === 'csv' ? 'CSV' : 'kopia OVB CRM'} · stan z ${esc(ago(c.updatedAt))}</small>
+              <small>${c.counts.firmy} firm/kontaktów · ${c.counts.telefony} telefonów · ${c.counts.zadania} otwartych zadań · ${c.counts.wydarzenia} spotkań</small>
+              ${c.lastError ? `<small class="kl__err">⚠️ ${esc(c.lastError)}</small>` : ''}</div>
+              <span>${c.kind === 'supabase' ? `<button class="btn-ghost" data-crmsync="${c.id}">Odśwież</button>` : ''}<button class="btn-ghost" data-crmdel="${c.id}">Usuń</button></span></li>`).join('')}</ul>` : '<p class="empty">Jeszcze nic nie wgrane.</p>'}
+          <form class="credits__form" id="crmFile">
+            <input id="crmName" placeholder="Nazwa, np. OVB CRM" value="${d.crm.length ? '' : 'OVB CRM'}">
+            <label class="btn-primary kl__pick">Wgraj kopię (JSON) albo CSV<input type="file" id="crmIn" accept=".json,.csv,.txt,application/json,text/csv" hidden></label>
+          </form>
+          <p class="credits__note">Kopia z OVB CRM: Ustawienia → Kopia zapasowa → Pobierz. Wgranie pliku o tej samej nazwie podmienia dane. CSV z dowolnego arkusza: kolumny typu nazwa/firma, imię, nazwisko, telefon, e-mail, miasto, notatki.</p>
+          <details class="kl__more"><summary>Podłącz bazę na żywo (Supabase) – CRM odświeża się sam co 30 min</summary>
+            <form class="kl__grid" id="crmSupa">
+              <input id="supaName" placeholder="Nazwa" value="OVB CRM (na żywo)">
+              <input id="supaUrl" placeholder="https://twojprojekt.supabase.co">
+              <input id="supaKey" type="password" autocomplete="off" placeholder="Klucz service_role (Project Settings → API)">
+              <select id="supaTable"><option value="dane_aplikacji">dane_aplikacji (logowanie hasłem)</option><option value="stan_agenta">stan_agenta (konta agentów)</option></select>
+              <button class="btn-primary" type="submit">Podłącz</button>
+            </form>
+            <p class="credits__note">Jarvis tylko czyta. Klucz zostaje na serwerze i nie wraca do panelu.</p>
+          </details>
+        </div>
+
+        <div class="kl__box">
+          <span class="credits__label">Płatności klientów</span>
+          <p class="credits__sub">${open.length ? `Otwarte: <b>${open.length}</b>, razem <b>${kw(sumOpen)}</b>.` : 'Brak otwartych płatności.'} Przypomnienia: 3 dni przed terminem, w dniu terminu, 3, 7 i 14 dni po.</p>
+          ${d.payments.length ? `<ul class="kl__list">${d.payments.slice(0, 40).map((p) => `
+            <li class="${p.status === 'paid' ? 'kl__done' : p.daysLeft < 0 ? 'kl__late' : ''}"><div><span><b>${esc(p.client)}</b> · ${kw(p.amount)}${p.description ? ` · ${esc(p.description)}` : ''}</span>
+              <small>${p.status === 'paid' ? `✅ zapłacone ${esc(ago(p.paidAt))}` : `termin ${dmy(p.due)} · ${p.daysLeft < 0 ? `${-p.daysLeft} dni po terminie` : p.daysLeft === 0 ? 'dziś' : `za ${p.daysLeft} dni`}`}${p.email ? ` · ${esc(p.email)}` : ' · brak e-maila'}${p.lastReminder ? ` · ostatnie przypomnienie ${esc(ago(p.lastReminder))}` : ''}</small></div>
+              <span>${p.status === 'open' ? `${p.email ? `<button class="btn-ghost" data-payremind="${p.id}">Przypomnij</button>` : ''}<button class="btn-ghost" data-paid="${p.id}">Zapłacone</button>` : ''}<button class="btn-ghost" data-paydel="${p.id}" aria-label="Usuń">✕</button></span></li>`).join('')}</ul>` : ''}
+          <form class="kl__grid" id="payForm">
+            <input id="payClient" placeholder="Klient" required>
+            <input id="payEmail" type="email" placeholder="E-mail klienta">
+            <input id="payAmount" inputmode="decimal" placeholder="Kwota (zł)" required>
+            <input id="payDue" type="date" required>
+            <input id="payDesc" placeholder="Za co (np. strona www – grudzień)">
+            <button class="btn-primary" type="submit">Dodaj płatność</button>
+          </form>
+        </div>
+
+        <div class="kl__box">
+          <span class="credits__label">Maile do wysłania ${draftsList.length ? `(${draftsList.length})` : ''}</span>
+          ${draftsList.length ? `<ul class="kl__list">${draftsList.map((m) => `
+            <li><div><span><b>${esc(m.subject)}</b></span> <small>do ${esc(m.toName ? `${m.toName} <${m.to}>` : m.to)}${m.kind === 'reminder' ? ' · przypomnienie o płatności' : ''}</small>
+              <details><summary>Treść</summary><pre class="kl__body">${esc(m.body)}</pre></details>
+              ${m.error ? `<small class="kl__err">⚠️ ${esc(m.error)}</small>` : ''}</div>
+              <span><button class="btn-primary" data-send="${m.id}">Wyślij</button><button class="btn-ghost" data-odel="${m.id}">Usuń</button></span></li>`).join('')}</ul>
+            ${draftsList.length > 1 ? '<button class="btn-primary" id="sendAll">Wyślij wszystkie</button>' : ''}` : '<p class="empty">Brak szkiców. Poproś Jarvisa: „napisz maila do…”.</p>'}
+          ${sent.length ? `<details class="kl__more"><summary>Wysłane (${sent.length})</summary><ul class="kl__list">${sent.map((m) => `<li><div>${esc(m.subject)} <small>do ${esc(m.to)} · ${esc(ago(m.sentAt))}</small></div></li>`).join('')}</ul></details>` : ''}
+        </div>
+
+        <div class="kl__box">
+          <span class="credits__label">Poczta ${d.mail.enabled ? '· ✅ podłączona' : '· niepodłączona'}</span>
+          <p class="credits__sub">Maile wychodzą przez Brevo (darmowe 300 maili dziennie): załóż konto na brevo.com, w „Senders” dodaj i potwierdź swój adres, a w „SMTP &amp; API → API Keys” utwórz klucz. ${d.mail.hasKey ? 'Klucz jest zapisany na serwerze.' : ''}</p>
+          <form class="kl__grid" id="mailForm">
+            <input id="mailKey" type="password" autocomplete="off" placeholder="${d.mail.hasKey ? 'Klucz zapisany – wklej nowy, by zmienić' : 'Klucz API Brevo (xkeysib-…)'}">
+            <input id="mailFrom" type="email" placeholder="Twój adres nadawcy" value="${esc(d.mail.fromEmail || '')}">
+            <input id="mailName" placeholder="Imię i nazwisko / firma" value="${esc(d.mail.fromName || '')}">
+            <textarea id="mailSig" rows="3" placeholder="Podpis (np. telefon, strona)">${esc(d.mail.signature || '')}</textarea>
+            <label class="kl__check"><input type="checkbox" id="mailAuto" ${d.mail.autoReminders ? 'checked' : ''}> Wysyłaj przypomnienia o płatnościach automatycznie (bez pytania)</label>
+            <span><button class="btn-primary" type="submit">Zapisz</button>${d.mail.enabled ? ' <button class="btn-ghost" type="button" id="mailTest">Wyślij test do siebie</button>' : ''}</span>
+          </form>
+        </div>
+      </section>`;
+
+    const act = async (fn, okMsg) => {
+      try { const r = await fn(); toast(r?.done || okMsg || 'Gotowe.'); klienci(el); }
+      catch (e) { toast(e.message || 'Nie wyszło.'); }
+    };
+    el.querySelector('#crmIn').onchange = (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      if (file.size > 10 * 1024 * 1024) return toast('Plik większy niż 10 MB.');
+      toast(`📥 Wgrywam ${file.name}…`);
+      act(async () => {
+        const up = await api('/api/files', { name: file.name, mime: file.type || 'application/json', data: await fileToB64(file) }, null, { timeout: 180000 });
+        return api('/api/crm/import', { fileId: up.id, name: el.querySelector('#crmName').value.trim() || file.name.replace(/\.[^.]+$/, '') }, null, { timeout: 180000 });
+      });
+    };
+    el.querySelector('#crmSupa').onsubmit = (ev) => {
+      ev.preventDefault();
+      act(() => api('/api/crm/supabase', { name: el.querySelector('#supaName').value, url: el.querySelector('#supaUrl').value, key: el.querySelector('#supaKey').value, table: el.querySelector('#supaTable').value }));
+    };
+    el.querySelector('#payForm').onsubmit = (ev) => {
+      ev.preventDefault();
+      act(() => api('/api/payments', { client: el.querySelector('#payClient').value, email: el.querySelector('#payEmail').value, amount: el.querySelector('#payAmount').value, due: el.querySelector('#payDue').value, description: el.querySelector('#payDesc').value }));
+    };
+    el.querySelector('#mailForm').onsubmit = (ev) => {
+      ev.preventDefault();
+      act(() => api('/api/mail', { apiKey: el.querySelector('#mailKey').value.trim(), fromEmail: el.querySelector('#mailFrom').value.trim(), fromName: el.querySelector('#mailName').value, signature: el.querySelector('#mailSig').value, autoReminders: el.querySelector('#mailAuto').checked }));
+    };
+    el.querySelector('#mailTest')?.addEventListener('click', () => act(() => api('/api/mail/test', {})));
+    el.querySelector('#sendAll')?.addEventListener('click', () => act(() => api('/api/outbox/send-all', {})));
+    el.onclick = (ev) => {
+      const b = ev.target.closest('button[data-crmsync],button[data-crmdel],button[data-paid],button[data-paydel],button[data-payremind],button[data-send],button[data-odel]');
+      if (!b) return;
+      const ds = b.dataset;
+      if (ds.crmsync) act(() => api(`/api/crm/${ds.crmsync}/sync`, {}));
+      else if (ds.crmdel) { if (confirm('Usunąć to źródło CRM z pamięci Jarvisa?')) act(() => api(`/api/crm/${ds.crmdel}`, null, 'DELETE')); }
+      else if (ds.paid) act(() => api(`/api/payments/${ds.paid}/paid`, {}));
+      else if (ds.payremind) act(() => api(`/api/payments/${ds.payremind}/remind`, {}));
+      else if (ds.paydel) { if (confirm('Usunąć tę płatność?')) act(() => api(`/api/payments/${ds.paydel}`, null, 'DELETE')); }
+      else if (ds.send) { b.disabled = true; act(() => api(`/api/outbox/${ds.send}/send`, {})); }
+      else if (ds.odel) act(() => api(`/api/outbox/${ds.odel}`, null, 'DELETE'));
+    };
+  }
+
+  window.JarvisPages = { rozmowa, wydatki, zadania, notatki, wiedza, pamiec, kredyty, powiadomienia, klienci, rozmowaPending: (t, f) => rozmowa.pending(t, f) };
 })();

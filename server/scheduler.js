@@ -2,6 +2,8 @@
 // poranny briefing i wieczorne podsumowanie. Czas lokalny serwera (TZ=Europe/Warsaw).
 
 import { briefing, eveningSummary, fmtTime, dayKey } from './jarvis.js';
+import { checkPayments } from './mail.js';
+import { syncLive, sources as crmSources } from './crm.js';
 
 const MIN = 60 * 1000;
 // Jeśli serwer spał i obudził się później, briefing wysyłamy maksymalnie tyle po czasie.
@@ -72,6 +74,25 @@ export async function tick(store, notify, now = new Date()) {
       s.meta.lastSummary = today;
       changed = true;
     }
+  }
+
+  // Płatności klientów: raz dziennie od 9:00 – szkice (albo automatyczna wysyłka) przypomnień
+  if ((s.payments || []).some((p) => p.status === 'open') && s.meta.lastPaymentCheck !== today && now >= timeToday('09:00', now)) {
+    s.meta.lastPaymentCheck = today;
+    changed = true;
+    try {
+      const msg = await checkPayments(store, now);
+      if (msg) await send(msg);
+    } catch (e) {
+      console.error('[płatności]', e.message);
+    }
+  }
+
+  // CRM na żywo (Supabase): odświeżenie co 30 min
+  if (crmSources(s).some((c) => c.kind === 'supabase') && now - new Date(s.meta.lastCrmSync || 0) >= 30 * MIN) {
+    s.meta.lastCrmSync = now.toISOString();
+    changed = true;
+    syncLive(store, now).catch((e) => console.error('[crm]', e.message));
   }
 
   // Sprzątanie: wysłane przypomnienia i stare spotkania starsze niż 30 dni

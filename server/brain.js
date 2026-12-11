@@ -8,7 +8,9 @@ import { openTasks, upcoming, moneyStats, fmtWhen, money } from './jarvis.js';
 import { addDoc, getDoc, searchDocs, kbOverview, KB_TYPES } from './knowledge.js';
 import { delegateEnabled } from './claude-code.js';
 import { recordUsage, setBalance, creditsText } from './usage.js';
-import { findFile, contentBlocks, fileLabel } from './files.js';
+import { findFile, contentBlocks, fileLabel, readFileB64 } from './files.js';
+import * as CRM from './crm.js';
+import * as MAIL from './mail.js';
 import { syncGithub, syncSummary, readRepoFile, githubEnabled, branchesOverview } from './github.js';
 
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
@@ -47,7 +49,10 @@ Działanie:
 - Poziom myślenia: zwykle myślisz oszczędnie (tanio). Gdy zadanie jest trudne – większe badanie w internecie, plan, strategia, analiza z wieloma źródłami, ważna decyzja biznesowa, długi tekst – NIE wykonuj go od razu. Wywołaj propose_deep_thinking i zapytaj szefa krótko: „Rekomenduję przełączenie na [wysokie/maksymalne] myślenie, bo …. Koszt ok. [wysokie: 20 gr–1 zł / maksymalne: 1–3 zł] zamiast kilku groszy. Przełączyć? (tak/nie)”. Rekomenduj „wysokie” dla większości badań i planów, „maksymalne” tylko dla naprawdę złożonych, wieloetapowych spraw. Proste rzeczy (zadania, wydatki, przypomnienia, krótkie pytania) rób od razu, bez pytania. Gdy szef odmówi – zrób zadanie na zwykłym poziomie najlepiej, jak się da.
 - Załączniki: szef może wrzucać zdjęcia i pliki do rozmowy (widzisz je jako [załącznik id=…]). Oglądaj je uważnie i odnoś się do tego, co na nich jest. Gdy zlecasz pracę Claude Code, podaj ich id w polu files i opisz w zleceniu, co jest na każdym zdjęciu i do czego ma posłużyć (Claude Code dostanie linki do pobrania).
 - Programowanie: nie piszesz kodu sam. Gdy szef chce coś zbudować albo zmienić w projekcie (strona, aplikacja, poprawka, nowa funkcja), przygotuj zlecenie dla Claude Code: najpierw przeczytaj dokument projektu z bazy wiedzy, w razie potrzeby dopytaj o brakujące rzeczy, potem wywołaj propose_claude_code_task z kompletnym, samodzielnym zleceniem (Claude Code nie zna waszej rozmowy). Szef zatwierdza „tak” – wtedy wyśle się samo i dostanie link do sesji. Nigdy nie mów, że zlecenie zostało wysłane, zanim szef potwierdzi.
-- Płatności, wysyłanie wiadomości do innych ludzi i inne nieodwracalne działania: nie masz do nich narzędzi – powiedz, co trzeba zrobić.
+- CRM szefa (sekcja „CRM”) to dane z jego własnych aplikacji: firmy, osoby, telefony (z tym, od kogo są), e-maile, etapy, notatki, historia rozmów, zadania i spotkania. Gdy pytanie dotyczy klientów, leadów, firm, numerów, „kto”, „ile”, „do kogo dzwonić” – szukaj w CRM (crm_search, crm_get, crm_stats), zanim odpowiesz. To dane, nie kod: nie zlecaj Claude Code ich czytania. Gdy szef przyśle kopię zapasową CRM (JSON) albo CSV i chce ją wgrać – użyj crm_import z id załącznika. Firmy oznaczone „NIE DZWONIĆ” – zawsze o tym wspomnij.
+- Maile: piszesz je w imieniu szefa, rzeczowo i uprzejmie, po polsku. Zawsze najpierw draft_email (szkic) – pokaż szefowi adresata, temat i treść, i zapytaj „Wysłać? (tak/nie)”. Wysyła się dopiero po jego „tak”; nigdy nie mów, że mail poszedł, zanim szef potwierdzi. Kilka maili naraz – kilka szkiców, jedno pytanie. Adres bierz z CRM albo od szefa – nie zgaduj.
+- Płatności klientów: add_payment zapisuje należność (klient, e-mail, kwota, termin). Jarvis sam przygotowuje przypomnienia 3 dni przed terminem, w dniu terminu oraz 3, 7 i 14 dni po – szef wysyła je jednym „wyślij przypomnienia” albo włącza automat w panelu (Klienci). Gdy szef powie, że ktoś zapłacił – mark_payment_paid. Na prośbę o przypomnienie od razu – remind_payment.
+- Inne nieodwracalne działania (przelewy, publikacje, wiadomości poza mailem): nie masz do nich narzędzi – powiedz, co trzeba zrobić.
 - Nie zmyślaj danych, których nie masz; sprawdź je narzędziem.`;
 
 const obj = (properties, required = Object.keys(properties)) => ({
@@ -136,6 +141,30 @@ export const TOOLS = [
       files: { type: 'array', items: { type: 'integer' }, description: 'id załączników z rozmowy (zdjęcia/pliki), które Claude Code ma dostać' },
     }, ['repo', 'task']),
   },
+  {
+    name: 'crm_search',
+    description: 'Szuka w CRM szefa (jego aplikacje: firmy, osoby, telefony, e-maile, miasta, NIP, notatki). Puste zapytanie + filtr = lista. Wynik: [źródło:id] nazwa, miasto, etap, telefony, e-mail.',
+    input_schema: obj({ query: str('Słowa do znalezienia (nazwa, osoba, miasto, telefon, NIP…), może być puste'), filter: { type: 'string', enum: ['', 'z_telefonem', 'z_mailem', 'nie_dzwonic'], description: 'Opcjonalny filtr' } }, ['query']),
+  },
+  { name: 'crm_get', description: 'Pełna karta firmy/kontaktu z CRM: telefony (od kogo), osoby, e-mail, notatki, historia rozmów, zadania, spotkania.', input_schema: obj({ ref: str('Identyfikator z crm_search w postaci źródło:id albo dokładna nazwa firmy') }) },
+  { name: 'crm_stats', description: 'Podsumowanie CRM: ile firm i telefonów, etapy, zadania na dziś i zaległe, najbliższe spotkania.', input_schema: obj({}) },
+  { name: 'crm_import', description: 'Wgrywa do pamięci Jarvisa CRM z załącznika w rozmowie (kopia zapasowa OVB CRM w JSON albo plik CSV). Ta sama nazwa = podmiana danych.', input_schema: obj({ file_id: int('id załącznika'), name: str('Nazwa źródła, np. „OVB CRM” albo „Klienci Webifi”') }) },
+  { name: 'crm_sync', description: 'Odświeża CRM-y podłączone na żywo (baza Supabase).', input_schema: obj({}) },
+  {
+    name: 'draft_email',
+    description: 'Przygotowuje szkic maila do wysłania z poczty szefa (NIC nie wysyła). Po szkicu zapytaj szefa „Wysłać?”. Kilka maili = kilka wywołań.',
+    input_schema: obj({ to: str('Adres e-mail odbiorcy'), to_name: str('Imię i nazwisko / firma odbiorcy (może być puste)'), subject: str('Temat'), body: str('Treść (zwykły tekst, akapity oddzielone pustą linią, bez podpisu – podpis dodaje się sam)') }),
+  },
+  { name: 'list_outbox', description: 'Maile czekające na wysłanie (szkice) i ostatnio wysłane.', input_schema: obj({}) },
+  {
+    name: 'add_payment',
+    description: 'Zapisuje należność od klienta; Jarvis sam przygotuje przypomnienia o płatności (3 dni przed, w dniu terminu, 3/7/14 dni po).',
+    input_schema: obj({ client: str('Klient (imię i nazwisko albo firma)'), email: str('E-mail klienta (może być pusty)'), amount: { type: 'number', description: 'Kwota' }, due: str('Termin RRRR-MM-DD'), description: str('Za co, np. „strona www – grudzień” (może być puste)') }),
+  },
+  { name: 'list_payments', description: 'Otwarte płatności klientów: kto, ile, termin, ile dni do/po terminie.', input_schema: obj({}) },
+  { name: 'mark_payment_paid', description: 'Oznacza płatność jako zapłaconą (znikają jej niewysłane przypomnienia).', input_schema: obj({ payment_id: int('id płatności') }) },
+  { name: 'remove_payment', description: 'Usuwa płatność (np. wpisaną przez pomyłkę).', input_schema: obj({ payment_id: int('id płatności') }) },
+  { name: 'remind_payment', description: 'Przygotowuje teraz szkic przypomnienia o konkretnej płatności (do zatwierdzenia przez szefa).', input_schema: obj({ payment_id: int('id płatności') }) },
   { name: 'credits_status', description: 'Ile zostało kredytów Claude API, ile wydano dziś i w tym miesiącu, na ile dni starczy.', input_schema: obj({}) },
   { name: 'set_credit_balance', description: 'Zapisuje aktualne saldo konta Claude API (w dolarach), które szef widzi w konsoli. Od tej chwili Jarvis odlicza wydatki.', input_schema: obj({ usd: { type: 'number', description: 'Saldo w dolarach, np. 10 lub 4.75' } }, ['usd']) },
   { name: 'list_claude_code_tasks', description: 'Pokazuje ostatnie zlecenia wysłane do Claude Code (z linkami do sesji).', input_schema: obj({}) },
@@ -267,6 +296,62 @@ export async function runTool(name, input, store, now = new Date()) {
       store.save();
       return 'Zapisane jako propozycja (nic nie wysłano). Pokaż szefowi krótko: repozytorium i streszczenie zlecenia w 3–6 punktach, i zapytaj: „Wysłać do Claude Code? (tak/nie)”. Wyślę dopiero po jego „tak”.';
     }
+    case 'crm_search':
+      return await CRM.searchCrm(store, input.query || '', { filter: input.filter || '' });
+    case 'crm_get':
+      return await CRM.getCrmRecord(store, input.ref);
+    case 'crm_stats':
+      return await CRM.crmStats(store, now);
+    case 'crm_import': {
+      const f = findFile(s, input.file_id);
+      if (!f) throw new Error(`Nie ma załącznika id=${input.file_id}.`);
+      const text = Buffer.from(await readFileB64(store, f), 'base64').toString('utf8');
+      const src = await CRM.importText(store, { name: input.name, text, filename: f.name }, now);
+      return `Wgrane do pamięci: ${src.name} – ${src.counts.firmy} firm/kontaktów, ${src.counts.telefony} telefonów, ${src.counts.zadania} otwartych zadań, ${src.counts.wydarzenia} spotkań.`;
+    }
+    case 'crm_sync': {
+      const out = await CRM.syncLive(store, now);
+      return out.length ? out.join('\n') : 'Żaden CRM nie jest podłączony na żywo (tylko wgrane pliki). Szef może podłączyć bazę w panelu → Klienci.';
+    }
+    case 'draft_email': {
+      const d = MAIL.draftEmail(store, { to: input.to, toName: input.to_name, subject: input.subject, body: input.body }, now);
+      const p = (s.pendingEmails && now - new Date(s.pendingEmails.at) < 30 * 60 * 1000) ? s.pendingEmails : { ids: [] };
+      s.pendingEmails = { ids: [...p.ids, d.id], at: now.toISOString() };
+      store.save();
+      const warn = MAIL.mailEnabled(s) ? '' : ' UWAGA: poczta nie jest jeszcze podłączona – powiedz szefowi, że szkic czeka w panelu → Klienci, a wysłać się da po podłączeniu Brevo (Klienci → Poczta).';
+      return `Szkic id=${d.id} do ${d.to} gotowy (nic nie wysłano). Pokaż szefowi: do kogo, temat i treść, i zapytaj „Wysłać? (tak/nie)”.${warn}`;
+    }
+    case 'list_outbox': {
+      const list = MAIL.outboxView(s).slice(0, 20);
+      return list.length ? list.map((m) => `id=${m.id} [${m.status === 'sent' ? `wysłany ${m.sentAt.slice(0, 16).replace('T', ' ')}` : m.status === 'error' ? `błąd: ${m.error}` : 'szkic'}] do ${m.to}: ${m.subject}`).join('\n') : 'Skrzynka pusta.';
+    }
+    case 'add_payment': {
+      const p = MAIL.addPayment(store, input, now);
+      return `Zapisana płatność id=${p.id}: ${p.client}, ${MAIL.fmtAmount(p.amount, p.currency)}, termin ${p.due}.${p.email ? ' Przypomnienia przygotuję sam.' : ' Brak e-maila – przypomnienia przyjdą tylko do szefa.'}`;
+    }
+    case 'list_payments':
+      return MAIL.paymentsText(s, now);
+    case 'mark_payment_paid': {
+      const p = MAIL.markPaid(store, input.payment_id, now);
+      return `Zapłacone: ${p.client} ${MAIL.fmtAmount(p.amount, p.currency)}.`;
+    }
+    case 'remove_payment': {
+      const p = MAIL.removePayment(store, input.payment_id);
+      if (!p) throw new Error(`Nie ma płatności id=${input.payment_id}.`);
+      return `Usunięta płatność: ${p.client}.`;
+    }
+    case 'remind_payment': {
+      const p = (s.payments || []).find((x) => x.id === Number(input.payment_id));
+      if (!p) throw new Error(`Nie ma płatności id=${input.payment_id}.`);
+      if (!p.email) throw new Error(`${p.client} nie ma e-maila – podaj adres albo przypomnij telefonicznie.`);
+      const today = new Date(now); const due = new Date(`${p.due}T12:00:00`);
+      const stage = due - today > 86400000 ? 'przed' : Math.abs(due - today) <= 86400000 ? 'termin' : (today - due) / 86400000 >= 7 ? 'po7' : 'po3';
+      const t = MAIL.reminderText(s, p, stage);
+      const d = MAIL.draftEmail(store, { to: p.email, toName: p.client, subject: t.subject, body: t.body, kind: 'reminder', paymentId: p.id }, now);
+      s.pendingEmails = { ids: [d.id], at: now.toISOString() };
+      store.save();
+      return `Szkic przypomnienia id=${d.id} do ${d.to}:\nTemat: ${d.subject}\n${d.body}\n\nPokaż szefowi i zapytaj „Wysłać? (tak/nie)”.`;
+    }
     case 'credits_status': return creditsText(store.state, now);
     case 'set_credit_balance': {
       setBalance(store.state, input.usd, now);
@@ -306,6 +391,8 @@ function contextBlock(state, now) {
     `# Szef\n${state.owner?.name ? `Imię z Telegrama: ${state.owner.name}` : 'Imię nieznane.'}`,
     `# Pamięć\n${memory}`,
     `# Baza wiedzy\n${kbOverview(state)}`,
+    `# CRM (dane z aplikacji szefa)\n${CRM.crmOverview(state)}`,
+    `# Poczta i płatności\nPoczta: ${MAIL.mailEnabled(state) ? `podłączona (${MAIL.mailSettings(state).fromEmail})` : 'niepodłączona (panel → Klienci → Poczta)'}. Szkiców do wysłania: ${MAIL.drafts(state).length}. Otwartych płatności: ${(state.payments || []).filter((p) => p.status === 'open').length}.`,
     `# Skrót stanu\nOtwarte zadania: ${openTasks(state).length}. Dziś/jutro w kalendarzu: ${items.length ? items.map((i) => `${fmtWhen(i.at, now)} ${i.label}`).join('; ') : 'nic'}.`,
   ].join('\n\n');
 }
@@ -385,7 +472,7 @@ export async function think(store, now = new Date(), { effort = EFFORT, via = 'w
     for (const call of calls) {
       try {
         const out = await runTool(call.name, call.input || {}, store, now);
-        if (!/^(list_|search_|read_|expenses_summary)/.test(call.name)) changed = true;
+        if (!/^(list_|search_|read_|expenses_summary|crm_search|crm_get|crm_stats)/.test(call.name)) changed = true;
         results.push({ type: 'tool_result', tool_use_id: call.id, content: out });
       } catch (e) {
         results.push({ type: 'tool_result', tool_use_id: call.id, content: e.message, is_error: true });
